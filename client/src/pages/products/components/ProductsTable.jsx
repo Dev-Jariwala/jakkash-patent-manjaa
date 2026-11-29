@@ -8,7 +8,14 @@ import { IoIosArrowBack, IoIosArrowForward } from "react-icons/io";
 import { MdKeyboardDoubleArrowLeft, MdKeyboardDoubleArrowRight, } from "react-icons/md";
 import { Input } from "@/components/ui/input";
 import { Link } from "react-router-dom";
-import { Pencil } from "lucide-react";
+import { Pencil, Printer } from "lucide-react";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
+import ProductBarcodePrintDialog from "./ProductBarcodePrintDialog";
 import { Chip } from "@/components/ui/chip";
 import { useDebounce, useLocalStorage } from "@uidotdev/usehooks";
 import { getProductsByCollectionId } from "@/services/products";
@@ -109,6 +116,17 @@ function normalizeProductsPagination(value) {
   };
 }
 
+function ProductRowActionTooltip({ label, children }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>{children}</TooltipTrigger>
+      <TooltipContent side="top">
+        <p className="mb-0">{label}</p>
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
 const ProductsTable = () => {
   const [activeCollection] = useLocalStorage("activeCollection", null);
   const [paginationByCollection, setPaginationByCollection] = useLocalStorage(
@@ -145,6 +163,7 @@ const ProductsTable = () => {
   const [columnVisibility, setColumnVisibility] = useState({});
   const [columnOrder, setColumnOrder] = useState([]);
   const [search, setSearch] = useState("");
+  const [stickerProduct, setStickerProduct] = useState(null);
   const debouncedSearch = useDebounce(search, 300);
   const [status, setStatus] = useState("active");
 
@@ -238,7 +257,7 @@ const ProductsTable = () => {
       {isProductDataLoading ? <div className="flex justify-center items-center h-64">
         <div className="basic-loader"></div>
       </div> :
-        <>
+        <TooltipProvider delayDuration={300}>
           <ScrollArea className="w-full overflow-y-auto">
             <div className="mt-3">
               <Table>
@@ -281,12 +300,27 @@ const ProductsTable = () => {
                           </TableCell>
                         ))}
                         <TableCell className="flex items-center space-x-2">
-                          <Link
-                            to={`/products/update?product_id=${row.original?.product_id}`}
-                            className="hover:bg-accent rounded-full size-8 flex items-center justify-center"
-                          >
-                            <Pencil size={16} className="text-green-500" />
-                          </Link>
+                          <ProductRowActionTooltip label="Edit product">
+                            <Link
+                              to={`/products/update?product_id=${row.original?.product_id}`}
+                              className="hover:bg-accent rounded-full size-8 flex items-center justify-center"
+                              aria-label="Edit product"
+                            >
+                              <Pencil size={16} className="text-green-500" />
+                            </Link>
+                          </ProductRowActionTooltip>
+                          {row.original?.is_labour ? null : (
+                            <ProductRowActionTooltip label="Print barcode">
+                              <button
+                                type="button"
+                                onClick={() => setStickerProduct(row.original)}
+                                className="hover:bg-accent rounded-full size-8 flex items-center justify-center"
+                                aria-label="Print barcode"
+                              >
+                                <Printer size={16} className="text-indigo-500" />
+                              </button>
+                            </ProductRowActionTooltip>
+                          )}
                         </TableCell>
                       </TableRow>
                     ))
@@ -343,8 +377,12 @@ const ProductsTable = () => {
               </Button>
             </div>
           </div>
-        </>
+        </TooltipProvider>
       }
+      <ProductBarcodePrintDialog
+        product={stickerProduct}
+        onClose={() => setStickerProduct(null)}
+      />
     </>
   );
 };

@@ -1,3 +1,4 @@
+import { randomInt } from "node:crypto";
 import {
   ProductDisplayOrderReorderError,
   ProductInactiveError,
@@ -6,6 +7,28 @@ import {
   ProductTaxCodeNotFoundError,
   ProductValidationError,
 } from "./productErrors.js";
+
+const PRODUCT_BARCODE_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+
+function generateProductBarcode() {
+  let code = "";
+  for (let i = 0; i < 8; i += 1) {
+    code += PRODUCT_BARCODE_ALPHABET[randomInt(PRODUCT_BARCODE_ALPHABET.length)];
+  }
+  return code;
+}
+
+async function assignProductBarcode(deps, collectionId) {
+  const rows = await deps.listProductsForCollectionCopy(collectionId);
+  const taken = new Set(rows.map((row) => (row.barcode ? String(row.barcode) : null)).filter(Boolean));
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    const code = generateProductBarcode();
+    if (!taken.has(code)) {
+      return code;
+    }
+  }
+  throw new ProductValidationError("Could not assign a Product barcode");
+}
 
 export const PRODUCT_SORT_FIELDS = {
   sr_no: "sr_no",
@@ -176,6 +199,7 @@ export function formatProductRow(row, taxCode = null) {
     tax_code_type: row.tax_code_id ? type : null,
     tax_code_code: row.tax_code_id ? code : null,
     tax_code_description: row.tax_code_id ? description : null,
+    barcode: row.barcode ? String(row.barcode) : null,
   };
 }
 
@@ -200,6 +224,7 @@ export async function createProduct(deps, collectionId, rawInput) {
   );
 
   const displayPosition = await deps.getNextDisplayPosition(collectionId);
+  const barcode = isLabour ? null : await assignProductBarcode(deps, collectionId);
 
   const row = await deps.insertProduct({
     collection_id: collectionId,
@@ -212,6 +237,7 @@ export async function createProduct(deps, collectionId, rawInput) {
     stock_in_hand: 0,
     total_stock: 0,
     display_position: displayPosition,
+    barcode,
   });
 
   return formatProductRow(row, taxCode);
@@ -238,6 +264,11 @@ export async function updateProduct(deps, productId, rawInput) {
     isLabour,
     rawInput?.tax_code_id
   );
+  const storedBarcode = existing.barcode ? String(existing.barcode) : null;
+  const barcode =
+    isLabour || storedBarcode
+      ? storedBarcode
+      : await assignProductBarcode(deps, existing.collection_id);
 
   const row = await deps.updateProduct(id, {
     product_name: productName,
@@ -246,6 +277,7 @@ export async function updateProduct(deps, productId, rawInput) {
     is_labour: isLabour,
     is_active: isActive,
     tax_code_id: taxCodeId,
+    barcode,
   });
 
   return formatProductRow(row, taxCode);
@@ -293,6 +325,7 @@ export async function copyProductsToCollection(deps, sourceCollectionId, targetC
       is_active: productIsActive(row),
       tax_code_id: row.tax_code_id ?? null,
       display_position: displayPosition,
+      barcode: row.barcode ? String(row.barcode) : null,
     });
     copied.push(await formatProductWithTaxCode(deps, inserted));
   }

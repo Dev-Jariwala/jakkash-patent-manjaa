@@ -32,9 +32,9 @@ export function createProductDeps() {
         `insert into products (
            collection_id, product_name, wholesale_price, retail_price,
            stock_in_hand, total_stock, is_labour, tax_code_id, is_active,
-           display_position
+           display_position, barcode
          )
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
          returning *`,
         [
           product.collection_id,
@@ -47,6 +47,7 @@ export function createProductDeps() {
           product.tax_code_id,
           product.is_active !== false,
           product.display_position,
+          product.barcode ?? null,
         ]
       );
       return inserted;
@@ -61,8 +62,9 @@ export function createProductDeps() {
              is_labour = $4,
              tax_code_id = $5,
              is_active = $6,
+             barcode = $7,
              updated_at = now()
-         where product_id = $7
+         where product_id = $8
          returning *`,
         [
           product.product_name,
@@ -71,6 +73,7 @@ export function createProductDeps() {
           product.is_labour,
           product.tax_code_id,
           product.is_active !== false,
+          product.barcode ?? null,
           productId,
         ]
       );

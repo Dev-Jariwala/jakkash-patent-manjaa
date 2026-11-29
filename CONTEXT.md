@@ -36,6 +36,10 @@ _Avoid_: Town, locality
 An item in one collection whose category is Product or Labour, and that may name one tax code. When it does, Product names an HSN and Labour names a SAC; it stores the tax code id only, shows the type, code, and description currently on that Masters row, and does not keep CGST, SGST, or IGST rates.
 _Avoid_: Bill line, storing rates on the product, a required tax code
 
+**Product barcode**:
+The one scannable code on a physical Product. Every sticker for that Product carries the same code. Labour has none.
+_Avoid_: the product name, the product id, a code per piece, an EAN-13
+
 **Inactive product**:
 A product the operator has turned off. It stays listed: the products list opens on active products, with a status control for inactive products and for all products. It is not available for a new choice on an Order, a Bill, or stock-in, and a new collection leaves it out.
 _Avoid_: deleted, the unused delete flag

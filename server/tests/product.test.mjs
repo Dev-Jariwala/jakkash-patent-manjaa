@@ -344,6 +344,208 @@ describe("copyProductsToCollection", () => {
   });
 });
 
+describe("Product barcode", () => {
+  it("assigns one Product barcode to a new physical Product", async () => {
+    const world = createProductWorld();
+
+    const saved = await createProduct(world.deps, collectionId, {
+      ...validProductPayload({ product_name: "9/900 READY FIRKI" }),
+      barcode: "TYPED-BY-OPERATOR",
+    });
+
+    assert.match(saved.barcode, /^[0-9A-HJ-KMNP-TV-Z]{8}$/);
+    assert.notEqual(saved.barcode, saved.product_name);
+    assert.notEqual(saved.barcode, saved.product_id);
+    assert.notEqual(saved.barcode, "TYPED-BY-OPERATOR");
+    assert.doesNotMatch(saved.barcode, /^\d{13}$/);
+  });
+
+  it("gives a new Labour Product no Product barcode", async () => {
+    const world = createProductWorld();
+
+    const saved = await createProduct(world.deps, collectionId, {
+      ...validProductPayload({ product_name: "Stitching" }),
+      is_labour: 1,
+      barcode: "TYPED-BY-OPERATOR",
+    });
+
+    assert.equal(saved.barcode, null);
+    assert.equal(saved.is_labour, true);
+  });
+
+  it("leaves the Product barcode unchanged when the name, prices, tax code, or active state change", async () => {
+    const world = createProductWorld();
+    const hsn = world.insertTaxCode({
+      type: "HSN",
+      code: "5209",
+      description: "Cotton fabric",
+    });
+    const otherHsn = world.insertTaxCode({
+      type: "HSN",
+      code: "5210",
+      description: "Other cotton",
+    });
+
+    const created = await createProduct(world.deps, collectionId, {
+      ...validProductPayload({
+        product_name: "Cotton",
+        tax_code_id: hsn.tax_code_id,
+        wholesale_price: 100,
+        retail_price: 120,
+      }),
+      is_active: 1,
+    });
+
+    const updated = await updateProduct(world.deps, created.product_id, {
+      product_name: "Cotton renamed",
+      wholesale_price: 10,
+      retail_price: 12,
+      tax_code_id: otherHsn.tax_code_id,
+      is_labour: 0,
+      is_active: 0,
+      barcode: "REGENERATED",
+    });
+
+    assert.equal(updated.barcode, created.barcode);
+    assert.equal(updated.product_name, "Cotton renamed");
+    assert.equal(updated.wholesale_price, 10);
+    assert.equal(updated.retail_price, 12);
+    assert.equal(updated.tax_code_id, otherHsn.tax_code_id);
+    assert.equal(updated.is_active, false);
+  });
+
+  it("keeps the Product barcode when a collection is copied, starts prices and stock at zero, and leaves an inactive product out", async () => {
+    const world = createProductWorld();
+    const hsn = world.insertTaxCode({
+      type: "HSN",
+      code: "5209",
+      description: "Cotton fabric",
+    });
+    world.seedProduct({
+      collection_id: sourceCollectionId,
+      product_name: "Cotton",
+      wholesale_price: 250,
+      retail_price: 300,
+      stock_in_hand: 40,
+      total_stock: 100,
+      is_labour: false,
+      is_active: true,
+      tax_code_id: hsn.tax_code_id,
+      barcode: "C0TT0N01",
+    });
+    world.seedProduct({
+      collection_id: sourceCollectionId,
+      product_name: "Old Cotton",
+      wholesale_price: 80,
+      retail_price: 90,
+      stock_in_hand: 4,
+      total_stock: 4,
+      is_labour: false,
+      is_active: false,
+      tax_code_id: hsn.tax_code_id,
+      barcode: "0LDC0TTN",
+    });
+
+    const copied = await copyProductsToCollection(
+      world.deps,
+      sourceCollectionId,
+      targetCollectionId
+    );
+
+    assert.equal(copied.length, 1);
+    assert.equal(copied[0].product_name, "Cotton");
+    assert.equal(copied[0].barcode, "C0TT0N01");
+    assert.equal(copied[0].wholesale_price, 0);
+    assert.equal(copied[0].retail_price, 0);
+    assert.equal(copied[0].stock_in_hand, 0);
+    assert.equal(copied[0].total_stock, 0);
+
+    const { products } = await listProducts(world.deps, {
+      collectionId: targetCollectionId,
+      page: 1,
+      limit: 10,
+      search: "",
+      status: "all",
+    });
+    assert.equal(products.some((product) => product.product_name === "Old Cotton"), false);
+  });
+
+  it("gives two physical Products in one collection different Product barcodes", async () => {
+    const world = createProductWorld();
+
+    const first = await createProduct(world.deps, collectionId, {
+      ...validProductPayload({ product_name: "Cotton A" }),
+    });
+    const second = await createProduct(world.deps, collectionId, {
+      ...validProductPayload({ product_name: "Cotton B" }),
+    });
+
+    assert.notEqual(first.barcode, second.barcode);
+    assert.match(first.barcode, /^[0-9A-HJ-KMNP-TV-Z]{8}$/);
+    assert.match(second.barcode, /^[0-9A-HJ-KMNP-TV-Z]{8}$/);
+  });
+
+  it("keeps the stored Product barcode when a physical Product becomes Labour", async () => {
+    const world = createProductWorld();
+    const sac = world.insertTaxCode({
+      type: "SAC",
+      code: "998821",
+      description: "Embroidery services",
+    });
+    const created = await createProduct(world.deps, collectionId, validProductPayload());
+
+    const updated = await updateProduct(world.deps, created.product_id, {
+      ...validProductPayload({
+        product_name: "Stitching",
+        tax_code_id: sac.tax_code_id,
+      }),
+      is_labour: 1,
+    });
+
+    assert.equal(updated.is_labour, true);
+    assert.equal(updated.barcode, created.barcode);
+  });
+
+  it("assigns a Product barcode when Labour becomes a physical Product only if it has none", async () => {
+    const world = createProductWorld();
+    const hsn = world.insertTaxCode({
+      type: "HSN",
+      code: "5209",
+      description: "Cotton fabric",
+    });
+    const labour = await createProduct(world.deps, collectionId, {
+      ...validProductPayload({ product_name: "Stitching" }),
+      is_labour: 1,
+    });
+    assert.equal(labour.barcode, null);
+
+    const physical = await updateProduct(world.deps, labour.product_id, {
+      ...validProductPayload({
+        product_name: "Cotton",
+        tax_code_id: hsn.tax_code_id,
+      }),
+      is_labour: 0,
+    });
+
+    assert.equal(physical.is_labour, false);
+    assert.match(physical.barcode, /^[0-9A-HJ-KMNP-TV-Z]{8}$/);
+
+    const kept = await updateProduct(world.deps, physical.product_id, {
+      ...validProductPayload({ product_name: "Stitching again" }),
+      is_labour: 1,
+    });
+    const again = await updateProduct(world.deps, kept.product_id, {
+      ...validProductPayload({
+        product_name: "Cotton again",
+        tax_code_id: hsn.tax_code_id,
+      }),
+      is_labour: 0,
+    });
+
+    assert.equal(again.barcode, physical.barcode);
+  });
+});
+
 describe("createProduct", () => {
   it("saves a Product with an HSN", async () => {
     const world = createProductWorld();

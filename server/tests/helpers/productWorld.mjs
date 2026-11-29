@@ -61,6 +61,7 @@ export function createProductWorld({ taxCodes: initialTaxCodes = [] } = {}) {
         is_active: productIsActive(product),
         is_delete: false,
         tax_code_id: product.tax_code_id ?? null,
+        barcode: product.barcode ?? null,
         created_at: new Date().toISOString(),
         updated_at: null,
       };
@@ -81,6 +82,7 @@ export function createProductWorld({ taxCodes: initialTaxCodes = [] } = {}) {
         is_labour: product.is_labour,
         is_active: product.is_active === undefined ? existing.is_active : productIsActive(product),
         tax_code_id: product.tax_code_id,
+        barcode: product.barcode === undefined ? existing.barcode ?? null : product.barcode,
         updated_at: new Date().toISOString(),
       };
       productsById.set(productId, updated);
@@ -170,6 +172,7 @@ export function createProductWorld({ taxCodes: initialTaxCodes = [] } = {}) {
       is_active: productIsActive(row),
       is_delete: false,
       tax_code_id: row.tax_code_id ?? null,
+      barcode: row.barcode ?? null,
       created_at: row.created_at ?? new Date().toISOString(),
       updated_at: row.updated_at ?? null,
     };

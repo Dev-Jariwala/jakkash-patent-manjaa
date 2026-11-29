@@ -35,6 +35,7 @@ import {
 } from "@/lib/whatsappDelivery";
 import { BILL_NUMBER_LABEL } from "@jakkash/bill-pdf";
 import { RequiredMark } from "@/components/form/RequiredMark";
+import { useOrderProductBarcodeScan } from "@/pages/bills.js/useOrderProductBarcodeScan";
 
 function productFitsOrder(product, orderType, orderItems) {
     const price = Number(product?.[`${orderType}_price`]);
@@ -218,6 +219,16 @@ const BillsForm = () => {
     const whatsappServiceEnabled = !isWhatsAppServiceSettingError && !!whatsappServiceSetting?.whatsapp_service_enabled;
     // Only the update path can be locked; a bill being created has no delivery yet.
     const isEditLocked = formType === "update" && isBillLockedForEditing(bill);
+    const orderFormReady =
+        !(isProductsLoading || isNextBillNoLoading || isBillLoading) &&
+        (orderType === "retail" || orderType === "wholesale");
+    useOrderProductBarcodeScan({
+        enabled: orderFormReady,
+        catalog: products,
+        addStockOpen: Boolean(product_id),
+        isEditLocked,
+        form,
+    });
     const mobile = form.watch("mobile");
     const productRows = useWatch({ control: form.control, name: "products" }) ?? [];
     const { data: clientDetails, isLoading: isClientDetailsLoading, error: clientDetailsError } = useQuery({
@@ -410,6 +421,7 @@ const BillsForm = () => {
                     {isEditLocked && <WhatsAppEditLockNotice bill={bill} collectionId={activeCollection} />}
                     <Form {...form}>
                         <form
+                            id="order-form"
                             onSubmit={form.handleSubmit(onSubmit)}
                             className="w-full px-5"
                         >
