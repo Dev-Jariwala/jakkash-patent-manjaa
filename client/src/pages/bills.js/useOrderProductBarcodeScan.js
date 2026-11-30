@@ -217,9 +217,10 @@ export function useOrderProductBarcodeScan({
     addStockOpen,
     isEditLocked,
     form,
+    onQuantityAdded,
 }) {
-    const stateRef = useRef({ enabled, catalog, addStockOpen, isEditLocked, form });
-    stateRef.current = { enabled, catalog, addStockOpen, isEditLocked, form };
+    const stateRef = useRef({ enabled, catalog, addStockOpen, isEditLocked, form, onQuantityAdded });
+    stateRef.current = { enabled, catalog, addStockOpen, isEditLocked, form, onQuantityAdded };
 
     useEffect(() => {
         const buffer = {
@@ -265,29 +266,31 @@ export function useOrderProductBarcodeScan({
             const { catalog: currentCatalog, addStockOpen: stockOpen, isEditLocked: locked, form: orderForm } = stateRef.current;
             const orderBeforeScan = buffer.orderBeforeScan;
             if (!orderBeforeScan) {
-                return;
+                return false;
             }
 
             if (stockOpen) {
                 restoreOrderForm(orderForm, orderBeforeScan, focusTarget);
-                return;
+                return false;
             }
 
             if (locked) {
                 restoreOrderForm(orderForm, orderBeforeScan, focusTarget);
                 toast.error(EDIT_LOCK_REASON);
-                return;
+                return false;
             }
 
             const index = productRowForBarcode(currentCatalog, orderBeforeScan.products, code);
             if (index < 0) {
                 restoreOrderForm(orderForm, orderBeforeScan, focusTarget);
                 toast.error(MISS_MESSAGE);
-                return;
+                return false;
             }
 
             applyScannedQuantity(orderForm, orderBeforeScan, index);
             syncFocusedOrderField(orderForm, focusTarget);
+            stateRef.current.onQuantityAdded?.(orderBeforeScan.products[index]?.product_id);
+            return true;
         };
 
         const onKeyDown = (event) => {
@@ -331,10 +334,11 @@ export function useOrderProductBarcodeScan({
                 event.preventDefault();
                 event.stopPropagation();
                 const scroll = buffer.scroll;
+                let addedQuantity = false;
 
                 if (!ORDER_QR_REGEX.test(scannedValue)) {
                     if (isProductBarcode(scannedValue)) {
-                        handleProductBarcode(scannedValue, buffer.target);
+                        addedQuantity = handleProductBarcode(scannedValue, buffer.target);
                     } else {
                         const { form: orderForm } = stateRef.current;
                         if (orderForm) {
@@ -346,7 +350,9 @@ export function useOrderProductBarcodeScan({
                     restoreOrderForm(stateRef.current.form, buffer.orderBeforeScan, buffer.target);
                 }
 
-                restoreScrollSoon(scroll);
+                if (!addedQuantity) {
+                    restoreScrollSoon(scroll);
+                }
                 swallowEnterUntil = now + SWALLOW_FOLLOWING_ENTER_MS;
                 resetBuffer();
                 return;

@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { yupResolver } from "@hookform/resolvers/yup";
 import * as yup from "yup";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage, } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import BreadCrum from "@/components/breadcrum/BreadCrum";
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
@@ -79,6 +80,28 @@ function buildOrderProductRows(catalog, { orderType, orderItems, currentRows }) 
                 total: savedItem ? (price * quantity).toFixed(2) : 0,
             };
         });
+}
+
+const ON_THIS_ORDER_TAB = "on-this-order";
+const ALL_PRODUCTS_TAB = "all-products";
+
+function quantityIsOnOrder(quantity) {
+    return Number(quantity) >= 1;
+}
+
+function scrollOrderProductRowIntoView(row) {
+    const scroller = [...document.querySelectorAll("main")].find((element) => {
+        const overflow = getComputedStyle(element).overflowY;
+        return overflow === "auto" || overflow === "scroll";
+    });
+    if (!scroller) {
+        row.scrollIntoView({ block: "center", inline: "nearest" });
+        return;
+    }
+    const rowRect = row.getBoundingClientRect();
+    const scrollerRect = scroller.getBoundingClientRect();
+    const delta = (rowRect.top + rowRect.height / 2) - (scrollerRect.top + scrollerRect.height / 2);
+    scroller.scrollTop += delta;
 }
 
 const BillsForm = () => {
@@ -222,15 +245,71 @@ const BillsForm = () => {
     const orderFormReady =
         !(isProductsLoading || isNextBillNoLoading || isBillLoading) &&
         (orderType === "retail" || orderType === "wholesale");
+    const [productView, setProductView] = useState(ON_THIS_ORDER_TAB);
+    const [highlightedProductId, setHighlightedProductId] = useState(null);
+    const [productRowsReady, setProductRowsReady] = useState(false);
+    const [editingQuantityProductId, setEditingQuantityProductId] = useState(null);
+    const highlightDelayRef = useRef(0);
+    const quantityEditTimeoutRef = useRef(0);
+    const focusScannedProduct = (productId) => {
+        if (!productId) {
+            return;
+        }
+        setProductView(ON_THIS_ORDER_TAB);
+        window.clearTimeout(highlightDelayRef.current);
+        setHighlightedProductId(null);
+        highlightDelayRef.current = window.setTimeout(() => {
+            setHighlightedProductId(productId);
+        }, 0);
+    };
     useOrderProductBarcodeScan({
         enabled: orderFormReady,
         catalog: products,
         addStockOpen: Boolean(product_id),
         isEditLocked,
         form,
+        onQuantityAdded: focusScannedProduct,
     });
     const mobile = form.watch("mobile");
     const productRows = useWatch({ control: form.control, name: "products" }) ?? [];
+    const visibleProductRows = productRows
+        .map((product, index) => ({ product, index }))
+        .filter(({ product }) => (
+            productView === ALL_PRODUCTS_TAB
+            || quantityIsOnOrder(product.quantity)
+            || product.product_id === editingQuantityProductId
+        ));
+    const onThisOrderIsEmpty = productView === ON_THIS_ORDER_TAB && productRowsReady && visibleProductRows.length === 0;
+    useLayoutEffect(() => {
+        if (!highlightedProductId) {
+            return undefined;
+        }
+        let frame = 0;
+        let attempts = 0;
+        const scrollToRow = () => {
+            const row = document.getElementById(`order-product-row-${highlightedProductId}`);
+            if (row) {
+                scrollOrderProductRowIntoView(row);
+                return;
+            }
+            attempts += 1;
+            if (attempts < 10) {
+                frame = window.requestAnimationFrame(scrollToRow);
+            }
+        };
+        scrollToRow();
+        const clearHighlight = window.setTimeout(() => {
+            setHighlightedProductId(null);
+        }, 1800);
+        return () => {
+            window.cancelAnimationFrame(frame);
+            window.clearTimeout(clearHighlight);
+        };
+    }, [highlightedProductId]);
+    useEffect(() => () => {
+        window.clearTimeout(highlightDelayRef.current);
+        window.clearTimeout(quantityEditTimeoutRef.current);
+    }, []);
     const { data: clientDetails, isLoading: isClientDetailsLoading, error: clientDetailsError } = useQuery({
         queryKey: ["clientDetails", mobile],
         queryFn: async () => {
@@ -337,6 +416,9 @@ const BillsForm = () => {
                 currentRows: form.getValues("products"),
             })
         );
+        if (Array.isArray(products)) {
+            setProductRowsReady(true);
+        }
     }, [products, orderType, formType, bill]);
 
     useEffect(() => {
@@ -573,7 +655,39 @@ const BillsForm = () => {
                                 />
                             </div>
                             <div className="mt-5">
-                                <div className="grid gap-4 mt-2">
+                                <Tabs value={productView} onValueChange={setProductView}>
+                                    <TabsList className="h-auto gap-2 border-b border-border bg-transparent px-0 pb-0">
+                                        <TabsTrigger
+                                            className="border-b-2 border-transparent data-[state=active]:rounded-none data-[state=active]:border-b-indigo-500"
+                                            variant="sliding"
+                                            value={ON_THIS_ORDER_TAB}
+                                        >
+                                            On this order
+                                        </TabsTrigger>
+                                        <TabsTrigger
+                                            className="border-b-2 border-transparent data-[state=active]:rounded-none data-[state=active]:border-b-indigo-500"
+                                            variant="sliding"
+                                            value={ALL_PRODUCTS_TAB}
+                                        >
+                                            All products
+                                        </TabsTrigger>
+                                    </TabsList>
+                                    <TabsContent value={productView} className="mt-3">
+                                        {onThisOrderIsEmpty ? (
+                                            <p className="py-6 text-sm text-muted-foreground">
+                                                Scan a sticker or open{" "}
+                                                <button
+                                                    type="button"
+                                                    className="font-medium text-foreground underline underline-offset-2"
+                                                    onClick={() => setProductView(ALL_PRODUCTS_TAB)}
+                                                >
+                                                    All products
+                                                </button>
+                                                {" "}
+                                                to type a quantity.
+                                            </p>
+                                        ) : productView === ALL_PRODUCTS_TAB || productRowsReady ? (
+                                        <div className="grid gap-4 mt-2">
                                     <div className="grid grid-cols-5 gap-5 bg-muted py-3 px-5">
                                         <div className="text-sm font-medium text-foreground">
                                             Product <RequiredMark />
@@ -587,8 +701,15 @@ const BillsForm = () => {
                                         </div>
                                         <div className="text-sm font-medium text-foreground">Total</div>
                                     </div>
-                                    {productRows.map((product, index) => (
-                                        <div key={`${index}-${product?.product_id}`} className="grid grid-cols-5 gap-3 border-t pt-4">
+                                    {visibleProductRows.map(({ product, index }) => (
+                                        <div
+                                            id={`order-product-row-${product?.product_id}`}
+                                            key={`${index}-${product?.product_id}`}
+                                            className={cn(
+                                                "grid grid-cols-5 gap-3 border-t pt-4",
+                                                highlightedProductId === product?.product_id && "order-product-row-scan pb-4"
+                                            )}
+                                        >
                                             <div className="flex items-center">
                                                 <FormField
                                                     control={form.control}
@@ -652,6 +773,20 @@ const BillsForm = () => {
                                                             <Input
                                                                 className="w-full"
                                                                 {...field}
+                                                                onFocus={() => {
+                                                                    window.clearTimeout(quantityEditTimeoutRef.current);
+                                                                    setEditingQuantityProductId(product.product_id);
+                                                                }}
+                                                                onBlur={(event) => {
+                                                                    field.onBlur(event);
+                                                                    const productId = product.product_id;
+                                                                    window.clearTimeout(quantityEditTimeoutRef.current);
+                                                                    quantityEditTimeoutRef.current = window.setTimeout(() => {
+                                                                        setEditingQuantityProductId((current) => (
+                                                                            current === productId ? null : current
+                                                                        ));
+                                                                    }, 0);
+                                                                }}
                                                                 onChange={e => {
                                                                     const quantity = handleNumberInputChange(e, field);
                                                                     form.setValue(`products.${index}.total`, quantity * form.watch(`products.${index}.price`))
@@ -686,6 +821,9 @@ const BillsForm = () => {
                                     ))}
 
                                 </div>
+                                        ) : null}
+                                    </TabsContent>
+                                </Tabs>
                             </div>
                             <div className=" grid grid-cols-5 gap-3 mt-5">
                                 <div className="col-span-3">
