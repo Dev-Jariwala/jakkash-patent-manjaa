@@ -103,29 +103,21 @@ const Analytics = () => {
                             title="Total Investment"
                             value={analytics?.totalPurchaseAmount}
                             icon={<DollarSign size={24} />}
-                            trend="up"
-                            percentage="5.3%"
                         />
                         <MetricCard
                             title="Retail Sales"
                             value={analytics?.totalRetailSalesAmount}
                             icon={<ShoppingBag size={24} />}
-                            trend="down"
-                            percentage="2.1%"
                         />
                         <MetricCard
                             title="Wholesale Sales"
                             value={analytics?.totalWholesaleSalesAmount}
                             icon={<Package size={24} />}
-                            trend="up"
-                            percentage="7.8%"
                         />
                         <MetricCard
                             title="Total Profit"
                             value={analytics?.totalSalesAmount - analytics?.totalPurchaseAmount}
                             icon={<TrendingUp size={24} />}
-                            trend="up"
-                            percentage="3.2%"
                         />
                     </div>
                 </main>
@@ -134,7 +126,7 @@ const Analytics = () => {
     );
 };
 
-function MetricCard({ title, value = 0, icon, trend, percentage }) {
+function MetricCard({ title, value = 0, icon }) {
     const animatedValue = useCountUp(value);
 
     return (
@@ -148,12 +140,6 @@ function MetricCard({ title, value = 0, icon, trend, percentage }) {
                     <h3 className="text-2xl font-semibold text-foreground">
                         ₹{animatedValue?.toLocaleString()}
                     </h3>
-                    <p
-                        className={`text-sm ${trend === "up" ? "text-green-600 dark:text-green-400" : "text-red-600 dark:text-red-400"
-                            }`}
-                    >
-                        {trend === "up" ? "↑" : "↓"} {percentage}
-                    </p>
                 </div>
             </CardContent>
         </Card>
