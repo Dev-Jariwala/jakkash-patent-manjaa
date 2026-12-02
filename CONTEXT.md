@@ -48,6 +48,18 @@ _Avoid_: deleted, the unused delete flag
 The sequence of every product in one collection, followed by the Order form and the products report. A product the Order form does not offer is skipped and stays in the sequence.
 _Avoid_: sort, rank, the fixed name list, and a separate retail and wholesale order
 
+**On this order**:
+The product list for the Order being entered. It shows each line with a quantity on that Order, and a line whose quantity is being typed.
+_Avoid_: All products
+
+**All products**:
+The product list that shows every Product the Order form offers.
+_Avoid_: On this order, the products screen
+
+**Chosen product list**:
+The product list an Order form opens on. It is the list the operator last chose, shared by a new Order and an existing Order and by retail and wholesale, and it is not stored on the Order.
+_Avoid_: a list that starts over on every Order, a separate choice for retail and wholesale
+
 **Stock in hand**:
 The quantity of a Product currently held in a collection. Labour is counted the same way. Receiving stock adds to it; an Order or a Bill takes from it. A Bill refuses a save when the sum of that Product's line quantities is more than stock in hand can cover.
 _Avoid_: Inventory, available count, total stock

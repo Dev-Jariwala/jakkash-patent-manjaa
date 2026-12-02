@@ -84,6 +84,28 @@ function buildOrderProductRows(catalog, { orderType, orderItems, currentRows }) 
 
 const ON_THIS_ORDER_TAB = "on-this-order";
 const ALL_PRODUCTS_TAB = "all-products";
+const CHOSEN_PRODUCT_LIST_KEY = "chosenProductList";
+
+function isProductList(value) {
+    return value === ON_THIS_ORDER_TAB || value === ALL_PRODUCTS_TAB;
+}
+
+function readChosenProductList() {
+    try {
+        const stored = window.localStorage.getItem(CHOSEN_PRODUCT_LIST_KEY);
+        return isProductList(stored) ? stored : ON_THIS_ORDER_TAB;
+    } catch {
+        return ON_THIS_ORDER_TAB;
+    }
+}
+
+function writeChosenProductList(list) {
+    try {
+        window.localStorage.setItem(CHOSEN_PRODUCT_LIST_KEY, list);
+    } catch {
+        // The list on screen still changes. The next Order opens on On this order.
+    }
+}
 
 function quantityIsOnOrder(quantity) {
     return Number(quantity) >= 1;
@@ -245,17 +267,28 @@ const BillsForm = () => {
     const orderFormReady =
         !(isProductsLoading || isNextBillNoLoading || isBillLoading) &&
         (orderType === "retail" || orderType === "wholesale");
-    const [productView, setProductView] = useState(ON_THIS_ORDER_TAB);
+    const [productView, setProductView] = useState(readChosenProductList);
     const [highlightedProductId, setHighlightedProductId] = useState(null);
     const [productRowsReady, setProductRowsReady] = useState(false);
     const [editingQuantityProductId, setEditingQuantityProductId] = useState(null);
     const highlightDelayRef = useRef(0);
     const quantityEditTimeoutRef = useRef(0);
+    const orderFormKey = `${formType}:${order_id ?? ""}:${orderType ?? ""}`;
+    useLayoutEffect(() => {
+        setProductView(readChosenProductList());
+    }, [orderFormKey]);
+    const chooseProductList = (list) => {
+        if (!isProductList(list)) {
+            return;
+        }
+        setProductView(list);
+        writeChosenProductList(list);
+    };
     const focusScannedProduct = (productId) => {
         if (!productId) {
             return;
         }
-        setProductView(ON_THIS_ORDER_TAB);
+        chooseProductList(ON_THIS_ORDER_TAB);
         window.clearTimeout(highlightDelayRef.current);
         setHighlightedProductId(null);
         highlightDelayRef.current = window.setTimeout(() => {
@@ -655,7 +688,7 @@ const BillsForm = () => {
                                 />
                             </div>
                             <div className="mt-5">
-                                <Tabs value={productView} onValueChange={setProductView}>
+                                <Tabs value={productView} onValueChange={chooseProductList}>
                                     <TabsList className="h-auto gap-2 border-b border-border bg-transparent px-0 pb-0">
                                         <TabsTrigger
                                             className="border-b-2 border-transparent data-[state=active]:rounded-none data-[state=active]:border-b-indigo-500"
@@ -679,7 +712,7 @@ const BillsForm = () => {
                                                 <button
                                                     type="button"
                                                     className="font-medium text-foreground underline underline-offset-2"
-                                                    onClick={() => setProductView(ALL_PRODUCTS_TAB)}
+                                                    onClick={() => chooseProductList(ALL_PRODUCTS_TAB)}
                                                 >
                                                     All products
                                                 </button>
