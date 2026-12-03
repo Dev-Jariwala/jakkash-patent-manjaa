@@ -101,8 +101,12 @@ A client with a GSTIN or GST not applicable that a Bill was raised to. A client 
 _Avoid_: Live client lookup, customer, any client with blank GST
 
 **Tax shape**:
-A Bill's single choice of which copied rates are charged. Within-state charges the copied CGST and SGST. Interstate charges the copied IGST. A new Bill opens on within-state. The client's state does not set it.
+A Bill's single choice of which copied rates are charged. Within state charges the copied CGST and SGST. Interstate charges the copied IGST. A new Bill opens on within state. Choosing a receiver sets tax shape from the client's state against shop state; the operator can flip the switch and that flip lasts until the receiver changes. Opening a saved Bill keeps the stored choice. A Bill with no tax shape is left as it is. The pincode and the GST number do not set it.
 _Avoid_: A three-way CGST, SGST, or IGST switch, outside-state, intrastate
+
+**Shop state**:
+The state the shop is treated as being in when a Bill's tax shape is set from the receiver. It is Gujarat, compared by the Gujarat state row's state id on file.
+_Avoid_: A shop-state setting, live state lookup on save
 
 **Bill line**:
 A line on a Bill: one Product at one rate. The same Product may appear on more than one Bill line when each line's rate differs; the same Product at the same rate is one line. It stores the product id, a copy of the product name, and the rate charged, plus the tax code id and a copy of the code, the tax code's description, and the tax code's CGST, SGST, and IGST from when that product was chosen. The Bill's tax shape decides which of those rates are charged. A line saved before tax shape stores the percents charged until that product is chosen again on a Bill whose lines share one shape.

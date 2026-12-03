@@ -48,6 +48,10 @@ import {
   inferLegacyBillSharedShape,
 } from "@/pages/gst-bills/billTaxShape";
 import {
+  canChangeTaxShapeOnReceiverChange,
+  taxShapeAfterReceiverChange,
+} from "@/pages/gst-bills/taxShapeOnReceiverChange";
+import {
   displayedStockInHand,
   emptyLineFieldErrors,
   validateGstBillForm,
@@ -430,6 +434,14 @@ const GstBillForm = () => {
       contact_number: client.contact_number ?? "",
     };
   }, [clients, isEdit, originalReceiverMobile, receiverMobile, storedReceiverCopy]);
+
+  const receiverStateName = useMemo(() => {
+    if (!receiverMobile) {
+      return "";
+    }
+    const client = clients.find((c) => c.mobile === receiverMobile);
+    return client?.state_name?.trim() ?? "";
+  }, [clients, receiverMobile]);
 
   const productOptions = useMemo(() => {
     const catalog = products.filter((p) => p.tax_code_id && p.is_active !== false);
@@ -930,7 +942,21 @@ const GstBillForm = () => {
                 options={clientOptions}
                 value={clientOptions.find((o) => o.value === receiverMobile) ?? null}
                 onChange={(option) => {
-                  setReceiverMobile(option?.value ?? "");
+                  const nextReceiverMobile = option?.value ?? "";
+                  const nextClient = clients.find((c) => c.mobile === nextReceiverMobile);
+                  const nextShape = taxShapeAfterReceiverChange({
+                    canChangeTaxShape: canChangeTaxShapeOnReceiverChange({
+                      isNewBill: !isEdit,
+                      taxShape,
+                    }),
+                    previousReceiverMobile: receiverMobile,
+                    nextReceiverMobile,
+                    clientStateId: nextClient?.state_id,
+                  });
+                  if (nextShape !== null) {
+                    setTaxShape(nextShape);
+                  }
+                  setReceiverMobile(nextReceiverMobile);
                   setValidationErrors((prev) =>
                     prev ? { ...prev, receiver: null } : prev
                   );
@@ -941,6 +967,7 @@ const GstBillForm = () => {
               <FieldError message={validationErrors?.receiver} />
             </div>
             <div className="space-y-2">
+              <Input readOnly value={receiverStateName} placeholder="State" />
               <Textarea readOnly value={receiverDisplay?.address ?? ""} placeholder="Address" />
               <Input readOnly value={receiverDisplay?.gst_number ?? ""} placeholder="GST number" />
               <div className="grid grid-cols-2 gap-2">

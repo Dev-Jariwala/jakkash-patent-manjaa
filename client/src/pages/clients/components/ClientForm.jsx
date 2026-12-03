@@ -249,14 +249,20 @@ const ClientForm = () => {
 
     useEffect(() => {
         const cityId = form.getValues("city_id");
+        const stateId = form.getValues("state_id");
         if (!cityId || !cities?.length) {
             return;
         }
         const stillValid = cities.some((c) => c.city_id === cityId);
-        if (!stillValid && cityId !== existingClient?.city_id) {
+        const savedLocationUnchanged =
+            isEdit &&
+            existingClient &&
+            stateId === (existingClient.state_id ?? "") &&
+            cityId === (existingClient.city_id ?? "");
+        if (!stillValid && !savedLocationUnchanged) {
             form.setValue("city_id", "");
         }
-    }, [selectedStateId, cities, form, existingClient?.city_id]);
+    }, [selectedStateId, cities, form, isEdit, existingClient]);
 
     const saveMutation = useMutation({
         mutationFn: async (data) => {
@@ -465,8 +471,10 @@ const ClientForm = () => {
                                                             ) ?? null
                                                         }
                                                         onChange={(option) => {
-                                                            field.onChange(option?.value ?? "");
-                                                            if (!option?.value) {
+                                                            const nextStateId = option?.value ?? "";
+                                                            const previousStateId = field.value ?? "";
+                                                            field.onChange(nextStateId);
+                                                            if (nextStateId !== previousStateId) {
                                                                 form.setValue("city_id", "");
                                                             }
                                                         }}
