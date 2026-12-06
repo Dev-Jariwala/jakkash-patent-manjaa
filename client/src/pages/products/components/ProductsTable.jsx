@@ -8,7 +8,7 @@ import { IoIosArrowBack, IoIosArrowForward } from "react-icons/io";
 import { MdKeyboardDoubleArrowLeft, MdKeyboardDoubleArrowRight, } from "react-icons/md";
 import { Input } from "@/components/ui/input";
 import { Link } from "react-router-dom";
-import { Pencil, Printer } from "lucide-react";
+import { Copy, Pencil, Printer } from "lucide-react";
 import {
   Tooltip,
   TooltipContent,
@@ -167,6 +167,18 @@ const ProductsTable = () => {
   const debouncedSearch = useDebounce(search, 300);
   const [status, setStatus] = useState("active");
 
+  const handleCopyBarcode = useCallback(async (barcode) => {
+    if (!barcode) {
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(barcode);
+      toast.success(`Copied barcode ${barcode}`);
+    } catch {
+      toast.error("Failed to copy barcode");
+    }
+  }, []);
+
   const { data: productData, isLoading: isProductDataLoading, error: productDataError } = useQuery({
     queryKey: ["products", activeCollection, pagination, debouncedSearch, status],
     queryFn: async () => {
@@ -310,16 +322,30 @@ const ProductsTable = () => {
                             </Link>
                           </ProductRowActionTooltip>
                           {row.original?.is_labour ? null : (
-                            <ProductRowActionTooltip label="Print barcode">
-                              <button
-                                type="button"
-                                onClick={() => setStickerProduct(row.original)}
-                                className="hover:bg-accent rounded-full size-8 flex items-center justify-center"
-                                aria-label="Print barcode"
-                              >
-                                <Printer size={16} className="text-indigo-500" />
-                              </button>
-                            </ProductRowActionTooltip>
+                            <>
+                              <ProductRowActionTooltip label="Print barcode">
+                                <button
+                                  type="button"
+                                  onClick={() => setStickerProduct(row.original)}
+                                  className="hover:bg-accent rounded-full size-8 flex items-center justify-center"
+                                  aria-label="Print barcode"
+                                >
+                                  <Printer size={16} className="text-indigo-500" />
+                                </button>
+                              </ProductRowActionTooltip>
+                              {row.original?.barcode ? (
+                                <ProductRowActionTooltip label="Copy barcode">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleCopyBarcode(row.original.barcode)}
+                                    className="hover:bg-accent rounded-full size-8 flex items-center justify-center"
+                                    aria-label="Copy barcode"
+                                  >
+                                    <Copy size={16} className="text-sky-500" />
+                                  </button>
+                                </ProductRowActionTooltip>
+                              ) : null}
+                            </>
                           )}
                         </TableCell>
                       </TableRow>

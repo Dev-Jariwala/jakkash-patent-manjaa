@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useLocalStorage } from "@uidotdev/usehooks";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -11,23 +12,107 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  DEFAULT_PRINTER_PROFILE,
+  DEFAULT_STICKER_HEIGHT_MM,
+  MAX_STICKER_HEIGHT_MM,
+  MIN_STICKER_HEIGHT_MM,
+  PRINTER_PROFILES,
   printProductBarcodeSticker,
   stickerCountOrNull,
+  stickerHeightOrNull,
 } from "../printProductBarcodeSticker";
 
+const PRINT_SETTINGS_STORAGE_KEY = "productBarcodePrintSettings";
+
+function normalizeStoredPrintSettings(raw) {
+  const profile = PRINTER_PROFILES[raw?.printerProfile] ?? PRINTER_PROFILES[DEFAULT_PRINTER_PROFILE];
+  const heightMm = stickerHeightOrNull(raw?.stickerHeightMm) ?? DEFAULT_STICKER_HEIGHT_MM;
+  const layout = profile.supportsTwoUp && raw?.layout === "2-up" ? "2-up" : "1-up";
+  return {
+    printerProfile: profile.id,
+    stickerHeightMm: heightMm,
+    layout,
+  };
+}
+
 const ProductBarcodePrintDialog = ({ product, onClose }) => {
+  const [storedSettings, setStoredSettings] = useLocalStorage(
+    PRINT_SETTINGS_STORAGE_KEY,
+    {
+      printerProfile: DEFAULT_PRINTER_PROFILE,
+      stickerHeightMm: DEFAULT_STICKER_HEIGHT_MM,
+      layout: "1-up",
+    }
+  );
+  const normalizedSettings = normalizeStoredPrintSettings(storedSettings);
+
   const [count, setCount] = useState("1");
-  const [layout, setLayout] = useState("1-up");
+  const [printerProfile, setPrinterProfile] = useState(normalizedSettings.printerProfile);
+  const [stickerHeight, setStickerHeight] = useState(String(normalizedSettings.stickerHeightMm));
+  const [layout, setLayout] = useState(normalizedSettings.layout);
   const [error, setError] = useState("");
 
   useEffect(() => {
     if (!product) {
       return;
     }
+    const next = normalizeStoredPrintSettings(storedSettings);
     setCount("1");
-    setLayout("1-up");
+    setPrinterProfile(next.printerProfile);
+    setStickerHeight(String(next.stickerHeightMm));
+    setLayout(next.layout);
     setError("");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [product]);
+
+  const activeProfile = PRINTER_PROFILES[printerProfile] ?? PRINTER_PROFILES[DEFAULT_PRINTER_PROFILE];
+  const effectiveLayout = activeProfile.supportsTwoUp ? layout : "1-up";
+  const resolvedHeightForHint = stickerHeightOrNull(stickerHeight) ?? DEFAULT_STICKER_HEIGHT_MM;
+
+  const persistSettings = (patch) => {
+    const merged = normalizeStoredPrintSettings({
+      printerProfile,
+      stickerHeightMm: stickerHeight,
+      layout,
+      ...patch,
+    });
+    setStoredSettings(merged);
+  };
+
+  const onPrinterProfileChange = (nextProfileId) => {
+    const nextProfile = PRINTER_PROFILES[nextProfileId] ?? PRINTER_PROFILES[DEFAULT_PRINTER_PROFILE];
+    const nextLayout = nextProfile.supportsTwoUp ? layout : "1-up";
+    setPrinterProfile(nextProfile.id);
+    setLayout(nextLayout);
+    setError("");
+    persistSettings({ printerProfile: nextProfile.id, layout: nextLayout });
+  };
+
+  const onLayoutChange = (nextLayout) => {
+    if (!activeProfile.supportsTwoUp && nextLayout === "2-up") {
+      return;
+    }
+    setLayout(nextLayout);
+    setError("");
+    persistSettings({ layout: nextLayout });
+  };
+
+  const onHeightChange = (event) => {
+    const nextValue = event.target.value;
+    setStickerHeight(nextValue);
+    setError("");
+    const parsed = stickerHeightOrNull(nextValue);
+    if (parsed != null) {
+      persistSettings({ stickerHeightMm: parsed });
+    }
+  };
 
   const onPrint = () => {
     const stickerCount = stickerCountOrNull(count);
@@ -35,16 +120,30 @@ const ProductBarcodePrintDialog = ({ product, onClose }) => {
       setError("Enter a whole number of at least 1.");
       return;
     }
+    const parsedHeight = stickerHeightOrNull(stickerHeight);
+    if (parsedHeight == null) {
+      setError(
+        `Enter a sticker height between ${MIN_STICKER_HEIGHT_MM} and ${MAX_STICKER_HEIGHT_MM} mm.`
+      );
+      return;
+    }
     if (!product?.barcode) {
       setError("This product has no barcode.");
       return;
     }
     setError("");
+    persistSettings({
+      printerProfile: activeProfile.id,
+      stickerHeightMm: parsedHeight,
+      layout: effectiveLayout,
+    });
     printProductBarcodeSticker({
       barcode: product.barcode,
       productName: product.product_name,
       count: stickerCount,
-      layout,
+      layout: effectiveLayout,
+      printerProfile: activeProfile.id,
+      stickerHeightMm: parsedHeight,
     });
   };
 
@@ -63,30 +162,88 @@ const ProductBarcodePrintDialog = ({ product, onClose }) => {
         </DialogHeader>
         <div className="space-y-4">
           <div className="space-y-2">
-            <Label htmlFor="product-barcode-count">Count</Label>
-            <Input
-              id="product-barcode-count"
-              inputMode="numeric"
-              value={count}
-              onChange={(event) => {
-                setCount(event.target.value);
-                setError("");
-              }}
-            />
+            <Label htmlFor="product-barcode-printer">Printer profile</Label>
+            <Select value={activeProfile.id} onValueChange={onPrinterProfileChange}>
+              <SelectTrigger id="product-barcode-printer" aria-label="Printer profile">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {Object.values(PRINTER_PROFILES).map((profile) => (
+                  <SelectItem key={profile.id} value={profile.id}>
+                    {profile.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-2">
+              <Label htmlFor="product-barcode-count">Count</Label>
+              <Input
+                id="product-barcode-count"
+                inputMode="numeric"
+                value={count}
+                onChange={(event) => {
+                  setCount(event.target.value);
+                  setError("");
+                }}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="product-barcode-height">Sticker height (mm)</Label>
+              <Input
+                id="product-barcode-height"
+                inputMode="decimal"
+                value={stickerHeight}
+                onChange={onHeightChange}
+              />
+            </div>
           </div>
           <div className="space-y-2">
             <Label>Layout</Label>
-            <RadioGroup value={layout} onValueChange={setLayout} className="grid gap-2">
+            <RadioGroup
+              value={effectiveLayout}
+              onValueChange={onLayoutChange}
+              className="grid gap-2"
+            >
               <div className="flex items-center gap-2">
                 <RadioGroupItem id="product-barcode-layout-1" value="1-up" />
-                <Label htmlFor="product-barcode-layout-1">1-up</Label>
+                <Label htmlFor="product-barcode-layout-1">
+                  1-up ({activeProfile.stickerWidthMm} × {resolvedHeightForHint} mm
+                  {activeProfile.isReceiptRoll
+                    ? ` centered on ${activeProfile.pageWidthMm} mm roll`
+                    : ""}
+                  )
+                </Label>
               </div>
               <div className="flex items-center gap-2">
-                <RadioGroupItem id="product-barcode-layout-2" value="2-up" />
-                <Label htmlFor="product-barcode-layout-2">2-up</Label>
+                <RadioGroupItem
+                  id="product-barcode-layout-2"
+                  value="2-up"
+                  disabled={!activeProfile.supportsTwoUp}
+                />
+                <Label
+                  htmlFor="product-barcode-layout-2"
+                  className={!activeProfile.supportsTwoUp ? "text-muted-foreground" : ""}
+                >
+                  2-up (102 × {resolvedHeightForHint} mm)
+                </Label>
               </div>
             </RadioGroup>
+            {!activeProfile.supportsTwoUp ? (
+              <p className="text-xs text-amber-600 dark:text-amber-400">
+                2-up (102 mm wide) requires a 4-inch label printer and does not fit on a{" "}
+                {activeProfile.pageWidthMm} mm receipt roll.
+              </p>
+            ) : null}
           </div>
+          {activeProfile.isReceiptRoll ? (
+            <p className="text-xs text-muted-foreground">
+              Driver setup: set Orientation to Portrait, custom paper size to{" "}
+              {activeProfile.pageWidthMm} × {resolvedHeightForHint} mm, per-page auto-cut in
+              driver preferences, and browser scale to Actual size (100%).
+            </p>
+          ) : null}
           {error ? <p className="text-sm text-destructive">{error}</p> : null}
         </div>
         <DialogFooter>

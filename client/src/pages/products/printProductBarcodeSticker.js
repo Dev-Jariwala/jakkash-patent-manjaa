@@ -1,13 +1,40 @@
 import JsBarcode from "jsbarcode";
 
-const LABEL_WIDTH = "50mm";
-const LABEL_HEIGHT = "25mm";
-const LABEL_GAP = "2mm";
-const PAIR_WIDTH = "102mm";
+const LABEL_WIDTH_MM = 50;
+const RECEIPT_58MM_STICKER_WIDTH_MM = 46;
+const LABEL_GAP_MM = 2;
+const PAIR_WIDTH_MM = 102;
 
-const PAGE_SIZE = {
-  "1-up": { width: LABEL_WIDTH, height: LABEL_HEIGHT },
-  "2-up": { width: PAIR_WIDTH, height: LABEL_HEIGHT },
+export const DEFAULT_PRINTER_PROFILE = "receipt-80mm";
+export const DEFAULT_STICKER_HEIGHT_MM = 25;
+export const MIN_STICKER_HEIGHT_MM = 15;
+export const MAX_STICKER_HEIGHT_MM = 150;
+
+export const PRINTER_PROFILES = {
+  "receipt-80mm": {
+    id: "receipt-80mm",
+    label: "80 mm Receipt Roll",
+    pageWidthMm: 80,
+    stickerWidthMm: LABEL_WIDTH_MM,
+    supportsTwoUp: false,
+    isReceiptRoll: true,
+  },
+  "receipt-58mm": {
+    id: "receipt-58mm",
+    label: "58 mm Receipt Roll",
+    pageWidthMm: 58,
+    stickerWidthMm: RECEIPT_58MM_STICKER_WIDTH_MM,
+    supportsTwoUp: false,
+    isReceiptRoll: true,
+  },
+  "label-4inch": {
+    id: "label-4inch",
+    label: "Label Printer (4-inch)",
+    pageWidthMm: LABEL_WIDTH_MM,
+    stickerWidthMm: LABEL_WIDTH_MM,
+    supportsTwoUp: true,
+    isReceiptRoll: false,
+  },
 };
 
 export function stickerCountOrNull(raw) {
@@ -17,6 +44,41 @@ export function stickerCountOrNull(raw) {
   }
   const count = Number(text);
   return Number.isSafeInteger(count) ? count : null;
+}
+
+export function stickerHeightOrNull(raw) {
+  const text = String(raw ?? "").trim();
+  if (!/^\d+(?:\.\d+)?$/.test(text)) {
+    return null;
+  }
+  const value = Number(text);
+  if (!Number.isFinite(value) || value < MIN_STICKER_HEIGHT_MM || value > MAX_STICKER_HEIGHT_MM) {
+    return null;
+  }
+  return Number(value.toFixed(2));
+}
+
+export function resolvePrintConfig({
+  printerProfile = DEFAULT_PRINTER_PROFILE,
+  layout = "1-up",
+  stickerHeightMm = DEFAULT_STICKER_HEIGHT_MM,
+} = {}) {
+  const profile = PRINTER_PROFILES[printerProfile] ?? PRINTER_PROFILES[DEFAULT_PRINTER_PROFILE];
+  const heightMm = stickerHeightOrNull(stickerHeightMm) ?? DEFAULT_STICKER_HEIGHT_MM;
+  const resolvedLayout = profile.supportsTwoUp && layout === "2-up" ? "2-up" : "1-up";
+  const pageWidthMm = resolvedLayout === "2-up" ? PAIR_WIDTH_MM : profile.pageWidthMm;
+
+  return {
+    profile,
+    printerProfile: profile.id,
+    layout: resolvedLayout,
+    pageWidthMm,
+    pageHeightMm: heightMm,
+    stickerWidthMm: profile.stickerWidthMm,
+    pageWidth: `${pageWidthMm}mm`,
+    pageHeight: `${heightMm}mm`,
+    stickerWidth: `${profile.stickerWidthMm}mm`,
+  };
 }
 
 function escapeHtml(value) {
@@ -48,6 +110,7 @@ function code128Markup(barcode) {
     svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
   }
   svg.setAttribute("preserveAspectRatio", "xMidYMid meet");
+  svg.setAttribute("shape-rendering", "crispEdges");
   svg.removeAttribute("width");
   svg.removeAttribute("height");
   return svg.outerHTML;
@@ -71,11 +134,12 @@ function labelMarkup(barcode, productName, symbol) {
   return `<div class="label" data-barcode="${escapeHtml(barcode)}" data-product-name="${escapeHtml(productName)}"><div class="bars">${symbol}</div><div class="name">${escapeHtml(productName)}</div></div>`;
 }
 
-function sharedLabelStyles() {
+function sharedLabelStyles(heightMm) {
+  const barsHeightMm = Math.max(8, Number((heightMm - 10).toFixed(2)));
   return `
     .bars {
       width: 100%;
-      height: 15mm;
+      height: ${barsHeightMm}mm;
       display: flex;
       align-items: center;
       justify-content: center;
@@ -84,6 +148,7 @@ function sharedLabelStyles() {
       display: block;
       width: 100%;
       height: 100%;
+      shape-rendering: crispEdges;
     }
     .name {
       width: 100%;
@@ -98,13 +163,34 @@ function sharedLabelStyles() {
   `;
 }
 
-function oneUpStyles() {
-  const page = PAGE_SIZE["1-up"];
+function oneUpStyles(config) {
   return `
-    @page { size: ${page.width} ${page.height}; margin: 0; }
+    @page { size: ${config.pageWidth} ${config.pageHeight}; margin: 0; }
+    html, body {
+      width: ${config.pageWidth};
+    }
+    .page {
+      width: ${config.pageWidth};
+      height: ${config.pageHeight};
+      margin: 0;
+      padding: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #fff;
+      overflow: hidden;
+      break-inside: avoid;
+      page-break-inside: avoid;
+      break-after: page;
+      page-break-after: always;
+    }
+    .page:last-child {
+      break-after: auto;
+      page-break-after: auto;
+    }
     .label {
-      width: ${LABEL_WIDTH};
-      height: ${LABEL_HEIGHT};
+      width: ${config.stickerWidth};
+      height: ${config.pageHeight};
       display: flex;
       flex-direction: column;
       align-items: center;
@@ -113,27 +199,19 @@ function oneUpStyles() {
       padding: 1.5mm 2.5mm 1mm;
       background: #fff;
       overflow: hidden;
-      break-inside: avoid;
-      page-break-inside: avoid;
-      break-after: page;
-      page-break-after: always;
     }
-    .label:last-child {
-      break-after: auto;
-      page-break-after: auto;
-    }
-    ${sharedLabelStyles()}
+    ${sharedLabelStyles(config.pageHeightMm)}
   `;
 }
 
-function twoUpStyles() {
-  const page = PAGE_SIZE["2-up"];
+function twoUpStyles(config) {
+  const singleWidth = `${LABEL_WIDTH_MM}mm`;
   return `
-    @page { size: ${page.width} ${page.height}; margin: 0; }
-    @page one-label { size: ${LABEL_WIDTH} ${LABEL_HEIGHT}; margin: 0; }
+    @page { size: ${config.pageWidth} ${config.pageHeight}; margin: 0; }
+    @page one-label { size: ${singleWidth} ${config.pageHeight}; margin: 0; }
     .page {
-      width: ${PAIR_WIDTH};
-      height: ${LABEL_HEIGHT};
+      width: ${config.pageWidth};
+      height: ${config.pageHeight};
       margin: 0;
       padding: 0;
       background: #fff;
@@ -150,11 +228,11 @@ function twoUpStyles() {
       display: table;
       table-layout: fixed;
       border-collapse: separate;
-      border-spacing: ${LABEL_GAP} 0;
+      border-spacing: ${LABEL_GAP_MM}mm 0;
     }
     .sheet-one {
       display: block;
-      width: ${LABEL_WIDTH};
+      width: ${singleWidth};
       page: one-label;
     }
     .sheet-pair .label {
@@ -162,8 +240,8 @@ function twoUpStyles() {
       vertical-align: middle;
     }
     .label {
-      width: ${LABEL_WIDTH};
-      height: ${LABEL_HEIGHT};
+      width: ${singleWidth};
+      height: ${config.pageHeight};
       display: flex;
       flex-direction: column;
       align-items: center;
@@ -187,19 +265,30 @@ function twoUpStyles() {
         page-break-after: auto !important;
       }
     }
-    ${sharedLabelStyles()}
+    ${sharedLabelStyles(config.pageHeightMm)}
   `;
 }
 
-export function buildProductBarcodeStickerDocument({ barcode, productName, count, layout }) {
-  const resolvedLayout = layout === "2-up" ? "2-up" : "1-up";
-  const page = PAGE_SIZE[resolvedLayout];
+export function buildProductBarcodeStickerDocument({
+  barcode,
+  productName,
+  count,
+  layout = "1-up",
+  printerProfile = DEFAULT_PRINTER_PROFILE,
+  stickerHeightMm = DEFAULT_STICKER_HEIGHT_MM,
+}) {
+  const config = resolvePrintConfig({ printerProfile, layout, stickerHeightMm });
   const symbol = code128Markup(barcode);
   const safeName = escapeHtml(productName);
-  const pages = labelPages(count, resolvedLayout);
+  const pages = labelPages(count, config.layout);
   const body =
-    resolvedLayout === "1-up"
-      ? pages.map(() => labelMarkup(barcode, productName, symbol)).join("")
+    config.layout === "1-up"
+      ? pages
+          .map(
+            () =>
+              `<section class="page" data-labels="1">${labelMarkup(barcode, productName, symbol)}</section>`
+          )
+          .join("")
       : pages
           .map((labelsOnPage) => {
             const labels = Array.from({ length: labelsOnPage }, () =>
@@ -209,7 +298,7 @@ export function buildProductBarcodeStickerDocument({ barcode, productName, count
             return `<section class="page ${sheet}" data-labels="${labelsOnPage}">${labels}</section>`;
           })
           .join("");
-  const styles = resolvedLayout === "1-up" ? oneUpStyles() : twoUpStyles();
+  const styles = config.layout === "1-up" ? oneUpStyles(config) : twoUpStyles(config);
 
   return `<!DOCTYPE html>
 <html>
@@ -230,25 +319,39 @@ export function buildProductBarcodeStickerDocument({ barcode, productName, count
     ${styles}
   </style>
 </head>
-<body data-layout="${resolvedLayout}" data-page-width="${page.width}" data-page-height="${page.height}" data-count="${count}" data-symbology="code128">
+<body data-printer-profile="${config.printerProfile}" data-layout="${config.layout}" data-page-width="${config.pageWidth}" data-page-height="${config.pageHeight}" data-sticker-width="${config.stickerWidth}" data-count="${count}" data-symbology="code128">
   ${body}
 </body>
 </html>`;
 }
 
-export function printProductBarcodeSticker({ barcode, productName, count, layout }) {
-  const html = buildProductBarcodeStickerDocument({ barcode, productName, count, layout });
+export function printProductBarcodeSticker({
+  barcode,
+  productName,
+  count,
+  layout = "1-up",
+  printerProfile = DEFAULT_PRINTER_PROFILE,
+  stickerHeightMm = DEFAULT_STICKER_HEIGHT_MM,
+}) {
+  const config = resolvePrintConfig({ printerProfile, layout, stickerHeightMm });
+  const html = buildProductBarcodeStickerDocument({
+    barcode,
+    productName,
+    count,
+    layout: config.layout,
+    printerProfile: config.printerProfile,
+    stickerHeightMm: config.pageHeightMm,
+  });
   document.getElementById("product-barcode-print")?.remove();
 
-  const page = PAGE_SIZE[layout] ?? PAGE_SIZE["1-up"];
   const iframe = document.createElement("iframe");
   iframe.id = "product-barcode-print";
   iframe.setAttribute("aria-hidden", "true");
   iframe.style.position = "fixed";
   iframe.style.left = "0";
   iframe.style.top = "0";
-  iframe.style.width = page.width;
-  iframe.style.height = page.height;
+  iframe.style.width = config.pageWidth;
+  iframe.style.height = config.pageHeight;
   iframe.style.border = "0";
   iframe.style.opacity = "0";
   iframe.style.pointerEvents = "none";

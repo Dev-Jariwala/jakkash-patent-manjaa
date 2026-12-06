@@ -40,6 +40,10 @@ _Avoid_: Bill line, storing rates on the product, a required tax code
 The one scannable code on a physical Product. Every sticker for that Product carries the same code. Labour has none.
 _Avoid_: the product name, the product id, a code per piece, an EAN-13
 
+**Product sticker**:
+The adhesive physical tag printed for a Product, carrying its Product barcode and product name. Labour has none.
+_Avoid_: barcode label, receipt slip, order QR code
+
 **Inactive product**:
 A product the operator has turned off. It stays listed: the products list opens on active products, with a status control for inactive products and for all products. It is not available for a new choice on an Order, a Bill, or stock-in, and a new collection leaves it out.
 _Avoid_: deleted, the unused delete flag
