@@ -242,6 +242,9 @@ describe("orders controller handlers (regression)", () => {
       if (String(sql).includes("FROM orders o")) {
         return orderRows;
       }
+      if (String(sql).includes("FROM gst_bills b")) {
+        return [];
+      }
       return [];
     });
 
@@ -253,6 +256,8 @@ describe("orders controller handlers (regression)", () => {
 
     assert.equal(res.statusCode, 200);
     assert.deepEqual(res.body.orders, orderRows);
+    assert.deepEqual(res.body.product_rows, []);
+    assert.deepEqual(res.body.tax_invoices, []);
     assert.equal(res.body.bills, undefined);
   });
 });

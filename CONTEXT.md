@@ -128,6 +128,10 @@ _Avoid_: Total invoice, amount due
 One PDF of printed Bills for a span of Bills in the active collection.
 _Avoid_: Report, a downloaded file, a zip, Order Delivery
 
+**Client report**:
+One Client's wholesale Orders and Bills in one collection, with Bill money before tax.
+_Avoid_: A retail Order list, a reprint of the Bill, Wholesale Sales
+
 **Delivered**:
 The Order has been handed to the Client, and any balance due has been folded into the advance. It is not a WhatsApp send.
 _Avoid_: Pickup message, WhatsApp Order Delivery

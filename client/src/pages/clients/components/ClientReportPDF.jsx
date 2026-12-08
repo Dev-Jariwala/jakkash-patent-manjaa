@@ -76,40 +76,13 @@ const ClientReportPDF = ({ client }) => {
         contact_person,
         contact_number,
         orders: ordersFromClient,
-        bills: billsFromClient,
+        product_rows: productRowsFromClient,
+        tax_invoices: taxInvoicesFromClient,
     } = client;
     const gstDisplay = clientGstListDisplay({ gst_number, gst_not_applicable });
-    const orders = ordersFromClient ?? billsFromClient ?? [];
-    const getProductArray = () => {
-        const productArray = [];
-
-        orders?.forEach((bill) => {
-            // Iterate through each product in the order
-            bill?.order_items?.forEach((prod) => {
-                const existingProduct = productArray.find(
-                    (product) => product.product_id === prod.product_id && product.price === prod.price
-                );
-                if (existingProduct) {
-                    // Product already exists, update quantity and total sell quantity
-                    existingProduct.quantity += prod.quantity;
-                    existingProduct.totalSales += prod.price * prod.quantity;
-                } else {
-                    // Product doesn't exist, add a new entry
-                    productArray.push({
-                        product_id: prod.product_id,
-                        product_name: prod.product_name,
-                        price: prod.price,
-                        quantity: prod.quantity,
-                        totalSales: prod.price * prod.quantity,
-                    });
-                }
-            });
-        });
-
-        return productArray;
-    };
-
-    const productsArray = getProductArray();
+    const orders = ordersFromClient ?? [];
+    const productsArray = productRowsFromClient ?? [];
+    const taxInvoices = taxInvoicesFromClient ?? [];
     return (
         <>
             <Document>
@@ -857,6 +830,171 @@ const ClientReportPDF = ({ client }) => {
                                 </View>
                             ))}
                         </View>
+                        {taxInvoices.length > 0 && (
+                            <>
+                                <View
+                                    style={{
+                                        ...styles.billHead,
+                                        marginTop: 20,
+                                        borderTop: "1px solid black",
+                                    }}
+                                >
+                                    <Text>BILL TABLE</Text>
+                                </View>
+                                <View style={{ ...styles.table }}>
+                                    <View
+                                        style={{
+                                            ...styles.tableRow,
+                                            borderBottom: "1px solid #ccc",
+                                        }}
+                                    >
+                                        <View
+                                            style={{
+                                                ...styles.tableCell,
+                                                flex: 1.4,
+                                                padding: "7px 10px",
+                                            }}
+                                        >
+                                            <Text>BILL NO.</Text>
+                                        </View>
+                                        <View style={{ ...styles.tableCell, padding: "7px 10px" }}>
+                                            <Text>DATE</Text>
+                                        </View>
+                                        <View
+                                            style={{
+                                                ...styles.tableCell,
+                                                flex: 3,
+                                                padding: "7px 10px",
+                                            }}
+                                        >
+                                            <Text>PRODUCT NAME</Text>
+                                        </View>
+                                        <View style={{ ...styles.tableCell, padding: "7px 10px" }}>
+                                            <Text>QTY</Text>
+                                        </View>
+                                        <View style={{ ...styles.tableCell, padding: "7px 10px" }}>
+                                            <Text>RATE</Text>
+                                        </View>
+                                        <View style={{ ...styles.tableCell, padding: "7px 10px" }}>
+                                            <Text>TOTAL</Text>
+                                        </View>
+                                    </View>
+                                    {taxInvoices.map((invoice, invoiceIndex) => (
+                                        <View key={invoiceIndex}>
+                                            {invoice.lines?.map((line, lineIndex) => (
+                                                <View
+                                                    key={lineIndex}
+                                                    style={{
+                                                        ...styles.tableRow,
+                                                        borderBottom: "1px solid #ccc",
+                                                    }}
+                                                >
+                                                    <View
+                                                        style={{
+                                                            ...styles.tableCell,
+                                                            flex: 1.4,
+                                                        }}
+                                                    >
+                                                        <Text>
+                                                            {lineIndex === 0 ? invoice.bill_number : ""}
+                                                        </Text>
+                                                    </View>
+                                                    <View style={{ ...styles.tableCell }}>
+                                                        <Text>
+                                                            {lineIndex === 0
+                                                                ? invoice.bill_date_display
+                                                                : ""}
+                                                        </Text>
+                                                    </View>
+                                                    <View
+                                                        style={{
+                                                            ...styles.tableCell,
+                                                            flex: 3,
+                                                            textAlign: "left",
+                                                        }}
+                                                    >
+                                                        <Text>{line.product_name}</Text>
+                                                    </View>
+                                                    <View style={{ ...styles.tableCell }}>
+                                                        <Text>{line.quantity}</Text>
+                                                    </View>
+                                                    <View style={{ ...styles.tableCell }}>
+                                                        <Text>{line.rate}</Text>
+                                                    </View>
+                                                    <View style={{ ...styles.tableCell }}>
+                                                        <Text>{line.price}</Text>
+                                                    </View>
+                                                </View>
+                                            ))}
+                                            <View
+                                                style={{
+                                                    ...styles.tableRow,
+                                                    borderBottom: "1px solid #ccc",
+                                                }}
+                                            >
+                                                <View style={{ ...styles.tableCell, flex: 1.4 }}>
+                                                    <Text></Text>
+                                                </View>
+                                                <View style={{ ...styles.tableCell }}>
+                                                    <Text></Text>
+                                                </View>
+                                                <View
+                                                    style={{
+                                                        ...styles.tableCell,
+                                                        flex: 3,
+                                                        textAlign: "right",
+                                                        fontSize: 10,
+                                                    }}
+                                                >
+                                                    <Text>Total Firki</Text>
+                                                </View>
+                                                <View style={{ ...styles.tableCell, fontSize: 10 }}>
+                                                    <Text>{invoice.total_firki}</Text>
+                                                </View>
+                                                <View style={{ ...styles.tableCell, fontSize: 10 }}>
+                                                    <Text></Text>
+                                                </View>
+                                                <View style={{ ...styles.tableCell, fontSize: 10 }}>
+                                                    <Text></Text>
+                                                </View>
+                                            </View>
+                                            <View
+                                                style={{
+                                                    ...styles.tableRow,
+                                                    borderBottom: "1px solid #ccc",
+                                                }}
+                                            >
+                                                <View style={{ ...styles.tableCell, flex: 1.4 }}>
+                                                    <Text></Text>
+                                                </View>
+                                                <View style={{ ...styles.tableCell }}>
+                                                    <Text></Text>
+                                                </View>
+                                                <View
+                                                    style={{
+                                                        ...styles.tableCell,
+                                                        flex: 3,
+                                                        textAlign: "right",
+                                                        fontSize: 10,
+                                                    }}
+                                                >
+                                                    <Text>Total Taxable Value</Text>
+                                                </View>
+                                                <View style={{ ...styles.tableCell, fontSize: 10 }}>
+                                                    <Text></Text>
+                                                </View>
+                                                <View style={{ ...styles.tableCell, fontSize: 10 }}>
+                                                    <Text></Text>
+                                                </View>
+                                                <View style={{ ...styles.tableCell, fontSize: 10 }}>
+                                                    <Text>{invoice.total_value}</Text>
+                                                </View>
+                                            </View>
+                                        </View>
+                                    ))}
+                                </View>
+                            </>
+                        )}
                     </View>
                 </Page>
             </Document>

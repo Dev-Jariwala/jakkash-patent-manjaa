@@ -31,6 +31,7 @@ import {
   createClientMaintenanceDeps,
   getClientByMobileWithLocation,
 } from "../services/clientMaintenanceStore.js";
+import { assembleClientReport } from "../services/clientReportAssembly.js";
 
 // CREATE TABLE bills (
 // 	   sr_no SERIAL PRIMARY KEY,
@@ -764,7 +765,6 @@ export const getWholeSaleOrdersByMobile = async (req, res) => {
   console.log({ mobile, collection_id });
   try {
     const client = (await getClientByMobileWithLocation(mobile)) ?? {};
-    // SQL query to fetch bills with their items and product names
     const orders = await query(`
       SELECT 
         o.*, 
@@ -776,7 +776,42 @@ export const getWholeSaleOrdersByMobile = async (req, res) => {
       GROUP BY o.order_id, o.sr_no
     `, [mobile, collection_id]);
 
-    res.status(200).json({ orders, ...client });
+    const taxInvoiceRows = await query(
+      `
+      SELECT
+        b.bill_number,
+        b.bill_date,
+        b.total_value,
+        COALESCE(
+          json_agg(
+            json_build_object(
+              'product_id', bl.product_id,
+              'product_name', bl.product_name,
+              'current_product_name', p.product_name,
+              'quantity', bl.quantity,
+              'rate', bl.rate,
+              'price', bl.price
+            )
+            ORDER BY bl.line_order
+          ) FILTER (WHERE bl.bill_line_id IS NOT NULL),
+          '[]'::json
+        ) AS lines
+      FROM gst_bills b
+      LEFT JOIN gst_bill_lines bl ON b.bill_id = bl.bill_id
+      LEFT JOIN products p ON bl.product_id = p.product_id
+      WHERE b.receiver_mobile = $1 AND b.collection_id = $2
+      GROUP BY b.bill_id, b.bill_number, b.bill_date, b.total_value
+      ORDER BY b.bill_date ASC, b.bill_number ASC
+    `,
+      [mobile, collection_id]
+    );
+
+    const { product_rows, tax_invoices } = assembleClientReport({
+      orders,
+      taxInvoices: taxInvoiceRows,
+    });
+
+    res.status(200).json({ orders, product_rows, tax_invoices, ...client });
   } catch (error) {
     handleError('getAllOrdersByClientMobile', res, error);
   }
