@@ -11,7 +11,8 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import { Eye, Lock, Pencil } from "lucide-react";
 import { Chip } from "@/components/ui/chip";
 import { useDebounce, useLocalStorage } from "@uidotdev/usehooks";
-import { clearOrderReadyForPickup, forceCancelPickupWhatsAppDelivery, getOrdersByCollectionId, getWholesaleOrdersCsvReport, markOrderReadyForPickup, resendPickupWhatsAppDelivery, updateOrderDeliveryStatus } from "@/services/orders";
+import { Checkbox } from "@/components/ui/checkbox";
+import { clearOrderReadyForPickup, forceCancelPickupWhatsAppDelivery, getOrdersByCollectionId, getWholesaleOrdersCsvReport, markOrderReadyForPickup, markOrdersReadyForPickup, resendPickupWhatsAppDelivery, updateOrderDeliveryStatus } from "@/services/orders";
 import { toast } from "react-toastify";
 import { format, formatDate } from "date-fns";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -27,6 +28,10 @@ import WhatsAppDeliveryStatus from "@/components/bills/WhatsAppDeliveryStatus";
 import WhatsAppResendAction from "@/components/bills/WhatsAppResendAction";
 import { billHasProcessingWhatsAppDelivery, canShowPickupWhatsAppResendAction, EDIT_LOCK_REASON, getPickupWhatsAppDeliveryStatus, getWhatsAppDeliveryPollIntervalMs, isBillLockedForEditing, orderHasPickupWhatsAppAttempt, WHATSAPP_DELIVERY_STATUS } from "@/lib/whatsappDelivery";
 import { BILL_NUMBER_LABEL } from "@jakkash/bill-pdf";
+
+function isOrderAvailableForPickupMark(order) {
+    return !order?.delivered_at && !order?.ready_for_pickup_at;
+}
 
 const csvHeaders = [
     { label: `${BILL_NUMBER_LABEL}.`, key: "order_no" },
@@ -68,6 +73,9 @@ const BillsTable = () => {
     const [showDeliveryAlert, setShowDeliveryAlert] = useState({ status: false, data: null });
     const [showReadyForPickupAlert, setShowReadyForPickupAlert] = useState({ status: false, data: null });
     const [showClearReadyForPickupAlert, setShowClearReadyForPickupAlert] = useState({ status: false, data: null });
+    const [multiSelectMode, setMultiSelectMode] = useState(false);
+    const [selectedOrderIds, setSelectedOrderIds] = useState([]);
+    const [showBulkReadyForPickupAlert, setShowBulkReadyForPickupAlert] = useState(false);
     const [columnOrder, setColumnOrder] = useState([]);
     const [search, setSearch] = useState("");
     const debouncedSearch = useDebounce(search, 300);
@@ -324,7 +332,55 @@ const BillsTable = () => {
     });
 
     const data = useMemo(() => ordersData?.orders ?? [], [ordersData]);
-    const columns = useMemo(() => columnsDef, []);
+    const availableOrderIdsOnPage = useMemo(
+        () => data.filter(isOrderAvailableForPickupMark).map((order) => order.order_id),
+        [data]
+    );
+    const allAvailableOnPageSelected = useMemo(() => {
+        if (availableOrderIdsOnPage.length === 0) {
+            return false;
+        }
+        return availableOrderIdsOnPage.every((id) => selectedOrderIds.includes(id));
+    }, [availableOrderIdsOnPage, selectedOrderIds]);
+
+    const tableColumns = useMemo(() => {
+        if (!multiSelectMode) {
+            return columnsDef;
+        }
+        return [
+            columnHelper.display({
+                id: "pickup_multi_select",
+                header: () => null,
+                cell: (info) => {
+                    const order = info.row.original;
+                    if (!isOrderAvailableForPickupMark(order)) {
+                        return null;
+                    }
+                    const checked = selectedOrderIds.includes(order.order_id);
+                    return (
+                        <Checkbox
+                            checked={checked}
+                            aria-label={`Select order ${order.order_no}`}
+                            onCheckedChange={(value) => {
+                                const isChecked = value === true;
+                                setSelectedOrderIds((prev) => {
+                                    if (isChecked) {
+                                        return prev.includes(order.order_id)
+                                            ? prev
+                                            : [...prev, order.order_id];
+                                    }
+                                    return prev.filter((id) => id !== order.order_id);
+                                });
+                            }}
+                        />
+                    );
+                },
+            }),
+            ...columnsDef,
+        ];
+    }, [columnsDef, multiSelectMode, selectedOrderIds]);
+
+    const columns = useMemo(() => tableColumns, [tableColumns]);
     const table = useReactTable({
         data,
         columns,
@@ -405,6 +461,46 @@ const BillsTable = () => {
         clearOrderReadyForPickupMutation.mutate(data);
     }
 
+    const markOrdersReadyForPickupMutation = useMutation({
+        mutationFn: markOrdersReadyForPickup,
+        onSuccess: (response) => {
+            const count = response?.data?.mark_ready?.marked_count ?? 0;
+            toast.success(
+                count === 1
+                    ? "Order marked ready for pickup"
+                    : `${count} orders marked ready for pickup`
+            );
+            setShowBulkReadyForPickupAlert(false);
+            setSelectedOrderIds([]);
+            invalidateOrdersList();
+        },
+        onError: (error) => {
+            const response = error?.response?.data;
+            setShowBulkReadyForPickupAlert(false);
+            toast.error(response?.message || `Error marking orders ready for pickup: ${error.message}`);
+            invalidateOrdersList();
+        },
+    });
+
+    const exitMultiSelect = () => {
+        setMultiSelectMode(false);
+        setSelectedOrderIds([]);
+    };
+
+    const handleBulkMarkReadyForPickup = () => {
+        if (!selectedOrderIds.length || !activeCollection) {
+            return;
+        }
+        markOrdersReadyForPickupMutation.mutate({
+            collection_id: activeCollection,
+            order_ids: selectedOrderIds,
+        });
+    };
+
+    useEffect(() => {
+        setSelectedOrderIds([]);
+    }, [pagination.pageIndex, pagination.pageSize, debouncedSearch, orderType]);
+
     useEffect(() => {
         if (ordersDataError) {
             toast.error(`Error getting orders`)
@@ -441,6 +537,22 @@ const BillsTable = () => {
                     <AlertDialogFooter>
                         <AlertDialogCancel>Cancel</AlertDialogCancel>
                         <AlertDialogAction onClick={() => handleMarkReadyForPickup(showReadyForPickupAlert.data)}>Continue</AlertDialogAction>
+                    </AlertDialogFooter>
+                </AlertDialogContent>
+            </AlertDialog>
+            <AlertDialog open={showBulkReadyForPickupAlert} onOpenChange={(value) => !value && setShowBulkReadyForPickupAlert(false)}>
+                <AlertDialogContent>
+                    <AlertDialogHeader>
+                        <AlertDialogTitle>
+                            {`Mark ${selectedOrderIds.length} order${selectedOrderIds.length === 1 ? "" : "s"} ready for pickup?`}
+                        </AlertDialogTitle>
+                        <AlertDialogDescription>
+                            Each client may get a WhatsApp with the Pickup message and the order PDF when WhatsApp is on.
+                        </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                        <AlertDialogCancel>Cancel</AlertDialogCancel>
+                        <AlertDialogAction onClick={handleBulkMarkReadyForPickup}>Continue</AlertDialogAction>
                     </AlertDialogFooter>
                 </AlertDialogContent>
             </AlertDialog>
@@ -510,6 +622,11 @@ const BillsTable = () => {
                         <span className=" text-sm"> Report</span>
                     </Link>
                     <DataTableViewOptions table={table} headers={headers} />
+                    {!multiSelectMode ? (
+                        <Button variant="outline" size="sm" onClick={() => setMultiSelectMode(true)}>
+                            Multi-select
+                        </Button>
+                    ) : null}
                     <Select value={pagination.pageSize} onValueChange={(value) => setPagination((prev) => ({ ...prev, pageSize: value }))}>
                         <SelectTrigger className="w-16 py-1.5">
                             <SelectValue placeholder="Page Size" />
@@ -523,6 +640,52 @@ const BillsTable = () => {
                     </Select>
                 </div>
             </div>
+            {multiSelectMode ? (
+                <div className="mx-4 mt-3 flex flex-wrap items-center gap-3 rounded-lg border border-border bg-muted/30 px-4 py-3">
+                    <div className="text-sm">
+                        <span className="font-medium">
+                            {`${selectedOrderIds.length} of ${availableOrderIdsOnPage.length} available on this page`}
+                        </span>
+                        <p className="text-muted-foreground">
+                            Only orders that are not delivered and not already ready can be marked.
+                        </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 ml-auto">
+                        <Button
+                            variant="outline"
+                            size="sm"
+                            type="button"
+                            disabled={availableOrderIdsOnPage.length === 0}
+                            onClick={() => {
+                                if (allAvailableOnPageSelected) {
+                                    setSelectedOrderIds([]);
+                                    return;
+                                }
+                                setSelectedOrderIds(availableOrderIdsOnPage);
+                            }}
+                        >
+                            {allAvailableOnPageSelected ? "Deselect all" : "Select all available"}
+                        </Button>
+                        <Button
+                            variant="indigo"
+                            size="sm"
+                            type="button"
+                            disabled={selectedOrderIds.length === 0}
+                            onClick={() => {
+                                if (selectedOrderIds.length === 0) {
+                                    return;
+                                }
+                                setShowBulkReadyForPickupAlert(true);
+                            }}
+                        >
+                            Mark ready for pickup
+                        </Button>
+                        <Button variant="ghost" size="sm" type="button" onClick={exitMultiSelect}>
+                            Exit
+                        </Button>
+                    </div>
+                </div>
+            ) : null}
             {isOrdersDataLoading ? <div className="flex justify-center items-center h-64">
                 <div className="basic-loader"></div>
             </div> :
@@ -548,7 +711,7 @@ const BillsTable = () => {
                                                     </TableHead>
                                                 );
                                             })}
-                                            <TableHead>Actions</TableHead>
+                                            <TableHead className="whitespace-nowrap">Actions</TableHead>
                                         </TableRow>
                                     ))}
                                 </TableHeader>
@@ -604,7 +767,7 @@ const BillsTable = () => {
                                     ) : (
                                         <TableRow>
                                             <TableCell
-                                                colSpan={columns.length}
+                                                colSpan={columns.length + 1}
                                                 className="h-24 text-center"
                                             >
                                                 No results.

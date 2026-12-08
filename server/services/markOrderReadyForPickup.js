@@ -80,6 +80,28 @@ export function decideMarkOrdersReadyForPickup({
 }
 
 /**
+ * Runs pickup follow-up for each planned message independently. One failure does
+ * not stop the rest (PRD page mark).
+ */
+export async function fulfillPickupDeliveryPlans({ pickupMessages, fulfill }) {
+  const outcomes = [];
+  for (const plan of pickupMessages) {
+    try {
+      outcomes.push({
+        orderId: plan.orderId,
+        result: await fulfill(plan),
+      });
+    } catch (error) {
+      outcomes.push({
+        orderId: plan.orderId,
+        error,
+      });
+    }
+  }
+  return outcomes;
+}
+
+/**
  * Pure clear-ready decision. Clearing only nulls `ready_for_pickup_at`; pickup
  * and create-time WhatsApp Metadata are not written.
  */

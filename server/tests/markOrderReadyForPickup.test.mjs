@@ -10,6 +10,7 @@ import {
 import {
   decideClearOrdersReadyForPickup,
   decideMarkOrdersReadyForPickup,
+  fulfillPickupDeliveryPlans,
   CLEAR_READY_SKIP_REASON,
   MARK_READY_SKIP_REASON,
   PICKUP_MESSAGE_ACTION,
@@ -200,5 +201,79 @@ describe("mark-ready decision for one order", () => {
         queued: false,
       },
     ]);
+  });
+});
+
+describe("mark-ready decision for a page in one request", () => {
+  it("marks every eligible order and queues a Pickup message for each when the service is on", () => {
+    const firstId = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
+    const secondId = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb";
+    const ordersById = new Map([
+      [firstId, baseOrder({ order_id: firstId })],
+      [secondId, baseOrder({ order_id: secondId })],
+    ]);
+
+    const result = decideMarkOrdersReadyForPickup({
+      collectionId: COLLECTION,
+      ordersById,
+      orderIds: [firstId, secondId],
+      whatsappServiceEnabled: true,
+      pickupTemplateConfigured: true,
+    });
+
+    assert.deepEqual(result.marked, [{ orderId: firstId }, { orderId: secondId }]);
+    assert.equal(result.skipped.length, 0);
+    assert.deepEqual(result.pickupMessages, [
+      { orderId: firstId, action: PICKUP_MESSAGE_ACTION.QUEUE, queued: true },
+      { orderId: secondId, action: PICKUP_MESSAGE_ACTION.QUEUE, queued: true },
+    ]);
+  });
+
+  it("marks every eligible order and queues nothing when the service is off", () => {
+    const firstId = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
+    const secondId = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb";
+    const ordersById = new Map([
+      [firstId, baseOrder({ order_id: firstId })],
+      [secondId, baseOrder({ order_id: secondId })],
+    ]);
+
+    const result = decideMarkOrdersReadyForPickup({
+      collectionId: COLLECTION,
+      ordersById,
+      orderIds: [firstId, secondId],
+      whatsappServiceEnabled: false,
+      pickupTemplateConfigured: true,
+    });
+
+    assert.deepEqual(result.marked, [{ orderId: firstId }, { orderId: secondId }]);
+    assert.deepEqual(
+      result.pickupMessages.map((entry) => entry.action),
+      [PICKUP_MESSAGE_ACTION.NONE, PICKUP_MESSAGE_ACTION.NONE]
+    );
+  });
+
+  it("does not stop other pickup queues when one fulfillment fails", async () => {
+    const failId = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
+    const okId = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb";
+    const plans = [
+      { orderId: failId, action: PICKUP_MESSAGE_ACTION.QUEUE, queued: true },
+      { orderId: okId, action: PICKUP_MESSAGE_ACTION.QUEUE, queued: true },
+    ];
+
+    const outcomes = await fulfillPickupDeliveryPlans({
+      pickupMessages: plans,
+      fulfill: async (plan) => {
+        if (plan.orderId === failId) {
+          throw new Error("enqueue failed");
+        }
+        return { queued: true };
+      },
+    });
+
+    assert.equal(outcomes.length, 2);
+    assert.ok(outcomes[0].error);
+    assert.equal(outcomes[0].orderId, failId);
+    assert.deepEqual(outcomes[1].result, { queued: true });
+    assert.equal(outcomes[1].orderId, okId);
   });
 });

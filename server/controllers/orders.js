@@ -19,6 +19,7 @@ import {
 } from "../services/whatsappBillEditGuard.js";
 import {
   markOrderReadyForPickup as markOrderReadyForPickupService,
+  markOrdersReadyForPickup as markOrdersReadyForPickupService,
   MarkOrderReadyForPickupError,
 } from "../services/markOrderReadyForPickupApply.js";
 import {
@@ -246,6 +247,31 @@ export const markOrderReadyForPickupHandler = async (req, res) => {
       });
     }
     handleError("markOrderReadyForPickup", res, error);
+  }
+};
+
+export const markOrdersReadyForPickupHandler = async (req, res) => {
+  const { collection_id } = req.params;
+  try {
+    const orderIds = Array.isArray(req.body?.order_ids) ? req.body.order_ids : [];
+    const result = await markOrdersReadyForPickupService({
+      collectionId: collection_id,
+      orderIds,
+    });
+
+    const count = result.mark_ready.marked_count;
+    res.status(200).json({
+      message:
+        count === 1
+          ? "Order marked ready for pickup"
+          : `${count} orders marked ready for pickup`,
+      orders: result.orders,
+      mark_ready: result.mark_ready,
+      skipped: result.skipped,
+      pickup_deliveries: result.pickup_deliveries,
+    });
+  } catch (error) {
+    handleError("markOrdersReadyForPickup", res, error);
   }
 };
 

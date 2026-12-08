@@ -56,6 +56,15 @@ export const markOrderReadyForPickup = async ({ collection_id, order_id }) => {
     return response;
 }
 
+export const markOrdersReadyForPickup = async ({ collection_id, order_ids }) => {
+    const response = await axios({
+        method: "PATCH",
+        url: `${import.meta.env.VITE_BACKEND_URL}collections/${collection_id}/orders/ready-for-pickup`,
+        data: { order_ids },
+    });
+    return response;
+}
+
 export const clearOrderReadyForPickup = async ({ collection_id, order_id }) => {
     const response = await axios({
         method: "DELETE",
