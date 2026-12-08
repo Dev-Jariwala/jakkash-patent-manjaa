@@ -116,6 +116,7 @@ function normalizeProductsPagination(value) {
   };
 }
 
+// eslint-disable-next-line react/prop-types
 function ProductRowActionTooltip({ label, children }) {
   return (
     <Tooltip>

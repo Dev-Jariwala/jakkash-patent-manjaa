@@ -85,13 +85,13 @@ beforeEach(() => {
 
 describe("ProductsTable barcode actions", () => {
   it("shows Copy barcode only for non-labour products with a barcode and copies it to clipboard", async () => {
+    const user = userEvent.setup();
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", {
       configurable: true,
+      writable: true,
       value: { writeText },
     });
-
-    const user = userEvent.setup();
     renderWithProviders(<ProductsTable />, { route: "/products" });
 
     const copyButtons = await screen.findAllByRole("button", { name: "Copy barcode" });

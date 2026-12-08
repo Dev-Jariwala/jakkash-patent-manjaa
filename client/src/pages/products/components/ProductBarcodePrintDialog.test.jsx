@@ -129,4 +129,74 @@ describe("ProductBarcodePrintDialog", () => {
     expect(screen.getByText(/sticker height between 15 and 150 mm/i)).toBeInTheDocument();
     expect(printProductBarcodeSticker).not.toHaveBeenCalled();
   });
+
+  it("supports 80 mm Sticker Roll (die-cut) defaults, pitch, total barcodes, offset, and persistence", async () => {
+    const user = userEvent.setup();
+    const { rerender } = renderWithProviders(
+      <ProductBarcodePrintDialog product={sampleProduct} onClose={vi.fn()} />
+    );
+
+    await user.click(screen.getByRole("combobox", { name: /printer profile/i }));
+    await user.click(await screen.findByRole("option", { name: /80 mm sticker roll \(die-cut\)/i }));
+
+    expect(screen.getByLabelText(/count \(stickers\)/i)).toHaveValue("1");
+    expect(screen.getByLabelText(/sticker width/i)).toHaveValue("75");
+    expect(screen.getByLabelText(/sticker height/i)).toHaveValue("49");
+    expect(screen.getByLabelText(/gap/i)).toHaveValue("3");
+    expect(screen.getByLabelText(/top offset/i)).toHaveValue("0");
+    expect(screen.getByRole("radio", { name: /2 per sticker/i })).toBeChecked();
+    expect(screen.getAllByText(/52 mm/i).length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText(/2 \(1 × 2\)/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        /Set driver custom paper size to 80 x 52 mm, Portrait, cut per page, browser scale 100%, margins none\. Align the roll so a gap is at the cutter before printing\./i
+      )
+    ).toBeInTheDocument();
+
+    await user.clear(screen.getByLabelText(/count \(stickers\)/i));
+    await user.type(screen.getByLabelText(/count \(stickers\)/i), "10");
+    expect(screen.getByText(/20 \(10 × 2\)/i)).toBeInTheDocument();
+
+    await user.clear(screen.getByLabelText(/top offset/i));
+    await user.type(screen.getByLabelText(/top offset/i), "-1.5");
+    await user.clear(screen.getByLabelText(/gap/i));
+    await user.type(screen.getByLabelText(/gap/i), "4");
+    expect(screen.getAllByText(/53 mm/i).length).toBeGreaterThanOrEqual(2);
+    expect(
+      screen.getByText(/Set driver custom paper size to 80 x 53 mm/i)
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("radio", { name: /1 per sticker/i }));
+    expect(screen.getByText(/10 \(10 × 1\)/i)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /^print$/i }));
+
+    expect(printProductBarcodeSticker).toHaveBeenCalledWith({
+      barcode: "AB12CD34",
+      productName: "ONLY FIRKI 5000",
+      count: 10,
+      printerProfile: "sticker-80mm",
+      stickerWidthMm: 75,
+      stickerHeightMm: 49,
+      gapMm: 4,
+      topOffsetMm: -1.5,
+      barcodesPerSticker: 1,
+    });
+
+    rerender(
+      <ProductBarcodePrintDialog
+        product={{ product_id: "prod-2", product_name: "ANOTHER PRODUCT", barcode: "ZZ99YY88" }}
+        onClose={vi.fn()}
+      />
+    );
+
+    expect(screen.getByLabelText(/count \(stickers\)/i)).toHaveValue("1");
+    expect(screen.getByLabelText(/top offset/i)).toHaveValue("-1.5");
+    expect(screen.getByLabelText(/gap/i)).toHaveValue("4");
+    expect(screen.getByRole("radio", { name: /1 per sticker/i })).toBeChecked();
+
+    await user.click(screen.getByRole("combobox", { name: /printer profile/i }));
+    await user.click(await screen.findByRole("option", { name: /80 mm receipt roll/i }));
+    expect(screen.getByLabelText(/sticker height/i)).toHaveValue("25");
+  });
 });

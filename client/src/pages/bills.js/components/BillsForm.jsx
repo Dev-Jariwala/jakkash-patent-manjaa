@@ -264,8 +264,9 @@ const BillsForm = () => {
     const whatsappServiceEnabled = !isWhatsAppServiceSettingError && !!whatsappServiceSetting?.whatsapp_service_enabled;
     // Only the update path can be locked; a bill being created has no delivery yet.
     const isEditLocked = formType === "update" && isBillLockedForEditing(bill);
+    const isOrderDataLoading = isProductsLoading || isNextBillNoLoading || isBillLoading;
     const orderFormReady =
-        !(isProductsLoading || isNextBillNoLoading || isBillLoading) &&
+        !isOrderDataLoading &&
         (orderType === "retail" || orderType === "wholesale");
     const [productView, setProductView] = useState(readChosenProductList);
     const [highlightedProductId, setHighlightedProductId] = useState(null);
@@ -297,6 +298,10 @@ const BillsForm = () => {
     };
     useOrderProductBarcodeScan({
         enabled: orderFormReady,
+        orderFormReady,
+        orderType,
+        hasActiveCollection: Boolean(activeCollection),
+        isLoading: isOrderDataLoading,
         catalog: products,
         addStockOpen: Boolean(product_id),
         isEditLocked,

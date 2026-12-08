@@ -9,6 +9,63 @@ const RESET_GAP_MS = 120;
 const MIN_GUN_BURST_LENGTH = 2;
 const SWALLOW_FOLLOWING_ENTER_MS = 400;
 const MISS_MESSAGE = "That product is not on this order.";
+const DEBUG_STORAGE_KEY = "debugOrderBarcodeScan";
+
+function isBarcodeScanDebugEnabled() {
+    if (import.meta?.env?.VITE_DEBUG_BARCODE_SCAN === "true") {
+        return true;
+    }
+    try {
+        return typeof window !== "undefined" && window.localStorage?.getItem(DEBUG_STORAGE_KEY) === "1";
+    } catch {
+        return false;
+    }
+}
+
+function debugScanLog(label, details) {
+    if (!isBarcodeScanDebugEnabled()) {
+        return;
+    }
+    console.debug(`[order-barcode-scan] ${label}`, details);
+}
+
+function debugStateSnapshot(state) {
+    return {
+        enabled: state.enabled,
+        orderFormReady: state.orderFormReady,
+        orderType: state.orderType ?? null,
+        hasActiveCollection: state.hasActiveCollection,
+        isLoading: state.isLoading,
+        addStockOpen: state.addStockOpen,
+        isEditLocked: state.isEditLocked,
+        catalogLength: Array.isArray(state.catalog) ? state.catalog.length : null,
+    };
+}
+
+function notReadyMessage({ isLoading, hasActiveCollection, orderType, catalog }) {
+    if (isLoading) {
+        return { level: "info", message: "Order form is still loading. Please scan again once ready." };
+    }
+    if (!hasActiveCollection) {
+        return { level: "error", message: "Select a collection before scanning products." };
+    }
+    if (orderType !== "retail" && orderType !== "wholesale") {
+        return { level: "error", message: "Barcode scanning is only available on retail or wholesale orders." };
+    }
+    if (!Array.isArray(catalog) || catalog.length === 0) {
+        return { level: "error", message: "No products are available in the selected collection." };
+    }
+    return { level: "info", message: "Order scanner is not ready yet." };
+}
+
+function notifyNotReady(state) {
+    const { level, message } = notReadyMessage(state);
+    if (level === "error") {
+        toast.error(message);
+    } else {
+        toast.info(message);
+    }
+}
 
 const ORDER_FIELDS_TO_RESTORE = [
     "mobile",
@@ -213,14 +270,44 @@ function applyScannedQuantity(form, orderBeforeScan, index) {
 
 export function useOrderProductBarcodeScan({
     enabled,
+    orderFormReady = enabled,
+    orderType,
+    hasActiveCollection = true,
+    isLoading = false,
     catalog,
     addStockOpen,
     isEditLocked,
     form,
     onQuantityAdded,
 }) {
-    const stateRef = useRef({ enabled, catalog, addStockOpen, isEditLocked, form, onQuantityAdded });
-    stateRef.current = { enabled, catalog, addStockOpen, isEditLocked, form, onQuantityAdded };
+    const stateRef = useRef({
+        enabled,
+        orderFormReady,
+        orderType,
+        hasActiveCollection,
+        isLoading,
+        catalog,
+        addStockOpen,
+        isEditLocked,
+        form,
+        onQuantityAdded,
+    });
+    stateRef.current = {
+        enabled,
+        orderFormReady,
+        orderType,
+        hasActiveCollection,
+        isLoading,
+        catalog,
+        addStockOpen,
+        isEditLocked,
+        form,
+        onQuantityAdded,
+    };
+
+    useEffect(() => {
+        debugScanLog("state", debugStateSnapshot(stateRef.current));
+    }, [enabled, orderFormReady, orderType, hasActiveCollection, isLoading, addStockOpen, isEditLocked, catalog]);
 
     useEffect(() => {
         const buffer = {
@@ -230,8 +317,17 @@ export function useOrderProductBarcodeScan({
             orderBeforeScan: null,
             scroll: null,
         };
+        const notReadyBuffer = {
+            value: "",
+            lastKeyAt: 0,
+        };
         let flushTimer = 0;
         let swallowEnterUntil = 0;
+
+        const resetNotReadyBuffer = () => {
+            notReadyBuffer.value = "";
+            notReadyBuffer.lastKeyAt = 0;
+        };
 
         const resetBuffer = () => {
             buffer.value = "";
@@ -263,20 +359,43 @@ export function useOrderProductBarcodeScan({
         };
 
         const handleProductBarcode = (code, focusTarget) => {
-            const { catalog: currentCatalog, addStockOpen: stockOpen, isEditLocked: locked, form: orderForm } = stateRef.current;
+            const {
+                catalog: currentCatalog,
+                hasActiveCollection: collectionSelected,
+                addStockOpen: stockOpen,
+                isEditLocked: locked,
+                form: orderForm,
+            } = stateRef.current;
             const orderBeforeScan = buffer.orderBeforeScan;
             if (!orderBeforeScan) {
+                debugScanLog("lookup", { scannedValue: code, result: "no-order-snapshot" });
                 return false;
             }
 
             if (stockOpen) {
                 restoreOrderForm(orderForm, orderBeforeScan, focusTarget);
+                debugScanLog("lookup", { scannedValue: code, result: "ignored-add-stock-open" });
                 return false;
             }
 
             if (locked) {
                 restoreOrderForm(orderForm, orderBeforeScan, focusTarget);
                 toast.error(EDIT_LOCK_REASON);
+                debugScanLog("lookup", { scannedValue: code, result: "blocked-edit-locked" });
+                return false;
+            }
+
+            if (!collectionSelected) {
+                restoreOrderForm(orderForm, orderBeforeScan, focusTarget);
+                toast.error("Select a collection before scanning products.");
+                debugScanLog("lookup", { scannedValue: code, result: "no-active-collection" });
+                return false;
+            }
+
+            if (!Array.isArray(currentCatalog) || currentCatalog.length === 0) {
+                restoreOrderForm(orderForm, orderBeforeScan, focusTarget);
+                toast.error("No products are available in the selected collection.");
+                debugScanLog("lookup", { scannedValue: code, result: "empty-catalog" });
                 return false;
             }
 
@@ -284,24 +403,83 @@ export function useOrderProductBarcodeScan({
             if (index < 0) {
                 restoreOrderForm(orderForm, orderBeforeScan, focusTarget);
                 toast.error(MISS_MESSAGE);
+                debugScanLog("lookup", {
+                    scannedValue: code,
+                    catalogLength: currentCatalog.length,
+                    result: "not-found",
+                });
                 return false;
             }
 
             applyScannedQuantity(orderForm, orderBeforeScan, index);
             syncFocusedOrderField(orderForm, focusTarget);
-            stateRef.current.onQuantityAdded?.(orderBeforeScan.products[index]?.product_id);
+            const matchedProductId = orderBeforeScan.products[index]?.product_id;
+            debugScanLog("lookup", {
+                scannedValue: code,
+                catalogLength: currentCatalog.length,
+                rowIndex: index,
+                matchedProductId,
+                result: "matched",
+            });
+            stateRef.current.onQuantityAdded?.(matchedProductId);
             return true;
         };
 
         const onKeyDown = (event) => {
-            if (!stateRef.current.enabled) {
-                return;
-            }
             if (event.key === "Process" || event.ctrlKey || event.metaKey || event.altKey) {
                 return;
             }
 
             const now = Date.now();
+            const currentState = stateRef.current;
+
+            if (!currentState.enabled) {
+                if (event.key === "Escape") {
+                    resetNotReadyBuffer();
+                    return;
+                }
+                if (isEnterKey(event)) {
+                    const scannedValue = notReadyBuffer.value.trim();
+                    const deltaMs = notReadyBuffer.lastKeyAt > 0 ? now - notReadyBuffer.lastKeyAt : null;
+                    const fastEnough = deltaMs !== null && deltaMs <= RESET_GAP_MS;
+                    resetNotReadyBuffer();
+                    debugScanLog("keydown-not-ready", {
+                        key: event.key,
+                        deltaMs,
+                        scannedValue,
+                        ...debugStateSnapshot(currentState),
+                    });
+                    if (
+                        fastEnough &&
+                        scannedValue.length >= MIN_GUN_BURST_LENGTH &&
+                        !ORDER_QR_REGEX.test(scannedValue) &&
+                        (isProductBarcode(scannedValue) || scannedValue.length >= 6)
+                    ) {
+                        notifyNotReady(currentState);
+                    }
+                    return;
+                }
+                if (event.key.length === 1) {
+                    const deltaMs = notReadyBuffer.lastKeyAt > 0 ? now - notReadyBuffer.lastKeyAt : null;
+                    const continuing = notReadyBuffer.value && deltaMs !== null && deltaMs <= RESET_GAP_MS;
+                    notReadyBuffer.value = continuing ? `${notReadyBuffer.value}${event.key}` : event.key;
+                    notReadyBuffer.lastKeyAt = now;
+                    debugScanLog("keydown-not-ready", {
+                        key: event.key,
+                        deltaMs,
+                        ...debugStateSnapshot(currentState),
+                    });
+                }
+                return;
+            }
+
+            resetNotReadyBuffer();
+            const keyDeltaMs = buffer.lastKeyAt > 0 ? now - buffer.lastKeyAt : null;
+            debugScanLog("keydown", {
+                key: event.key,
+                deltaMs: keyDeltaMs,
+                ...debugStateSnapshot(currentState),
+            });
 
             if (event.key === "Escape") {
                 clearFlush();
@@ -322,6 +500,7 @@ export function useOrderProductBarcodeScan({
                 const gunBurst = scannedValue.length >= MIN_GUN_BURST_LENGTH && fastEnough && buffer.orderBeforeScan;
 
                 if (!gunBurst) {
+                    debugScanLog("enter-ignored", { scannedValue, fastEnough, gunBurst });
                     if (buffer.value && isOrderFormTextField(buffer.target)) {
                         clearFlush();
                         insertText(buffer.target, buffer.value);
@@ -344,9 +523,11 @@ export function useOrderProductBarcodeScan({
                         if (orderForm) {
                             restoreOrderForm(orderForm, buffer.orderBeforeScan, buffer.target);
                         }
+                        debugScanLog("lookup", { scannedValue, result: "invalid-pattern" });
                         toast.error(MISS_MESSAGE);
                     }
                 } else if (isOrderFormTextField(buffer.target) && buffer.orderBeforeScan) {
+                    debugScanLog("lookup", { scannedValue, result: "order-qr-uuid" });
                     restoreOrderForm(stateRef.current.form, buffer.orderBeforeScan, buffer.target);
                 }
 

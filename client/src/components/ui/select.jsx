@@ -42,8 +42,8 @@ const SelectTrigger = React.forwardRef(({ className, variant, children, disabled
 ))
 SelectTrigger.displayName = SelectPrimitive.Trigger.displayName
 
-const SelectContent = React.forwardRef(({ className, children, position = "popper", ...props }, ref) => (
-  <SelectPrimitive.Portal>
+const SelectContent = React.forwardRef(({ className, children, position = "popper", container, ...props }, ref) => (
+  <SelectPrimitive.Portal container={container}>
     <SelectPrimitive.Content
       style={{ fontFamily: 'Nunito, "Segoe UI", arial', boxShadow: "0 2px 10px 0 rgba(0,0,0,0.2)" }}
       ref={ref}
