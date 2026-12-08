@@ -20,9 +20,9 @@ import WhatsAppServiceDisabledDialog from "@/components/bills/WhatsAppServiceDis
 import { resendOrderWhatsAppDelivery } from "@/services/orders";
 import { getWhatsAppServiceSetting } from "@/services/settings";
 import {
-  canResendWhatsAppDelivery,
+  canResendWhatsAppDeliveryForField,
   getResendActionLabel,
-  getWhatsAppDeliveryStatus,
+  getWhatsAppDeliveryStatusForField,
   WHATSAPP_DELIVERY_STATUS,
 } from "@/lib/whatsappDelivery";
 import { BILL_NUMBER_LABEL } from "@jakkash/bill-pdf";
@@ -37,7 +37,17 @@ import { BILL_NUMBER_LABEL } from "@jakkash/bill-pdf";
  *
  * The backend re-checks all of this; this component only shapes the affordance.
  */
-const WhatsAppResendAction = ({ bill, collectionId, variant = "icon", className }) => {
+const WhatsAppResendAction = ({
+  bill,
+  collectionId,
+  variant = "icon",
+  className,
+  metadataField = "whatsapp_metadata",
+  resendFn = resendOrderWhatsAppDelivery,
+  queuedSuccessMessage = "WhatsApp order delivery queued",
+  disabledServiceAction = "resend this order",
+}) => {
+  const isPickup = metadataField === "pickup_whatsapp_metadata";
   const queryClient = useQueryClient();
   const [dialog, setDialog] = useState(null);
 
@@ -52,15 +62,15 @@ const WhatsAppResendAction = ({ bill, collectionId, variant = "icon", className 
   const serviceEnabled =
     !isServiceSettingError && !!serviceSetting?.whatsapp_service_enabled;
 
-  const status = getWhatsAppDeliveryStatus(bill);
+  const status = getWhatsAppDeliveryStatusForField(bill, metadataField);
   const isProcessing = status === WHATSAPP_DELIVERY_STATUS.PROCESSING;
-  const statusAllowsResend = canResendWhatsAppDelivery(status);
+  const statusAllowsResend = canResendWhatsAppDeliveryForField(bill, metadataField);
   const label = getResendActionLabel(status);
 
   const resendMutation = useMutation({
-    mutationFn: resendOrderWhatsAppDelivery,
+    mutationFn: resendFn,
     onSuccess: () => {
-      toast.success("WhatsApp order delivery queued");
+      toast.success(queuedSuccessMessage);
       setDialog(null);
       queryClient.invalidateQueries({ queryKey: ["orders"] });
       queryClient.invalidateQueries({ queryKey: ["order"] });
@@ -97,10 +107,21 @@ const WhatsAppResendAction = ({ bill, collectionId, variant = "icon", className 
   };
 
   const disabledReason = isProcessing
-    ? "A WhatsApp delivery is already in progress for this order"
+    ? isPickup
+      ? "A Pickup WhatsApp delivery is already in progress for this order"
+      : "A WhatsApp delivery is already in progress for this order"
     : !statusAllowsResend
       ? `WhatsApp delivery cannot be resent from status "${status}"`
       : undefined;
+
+  const confirmDescription =
+    status === WHATSAPP_DELIVERY_STATUS.SUCCESS
+      ? isPickup
+        ? `${BILL_NUMBER_LABEL} ${bill?.order_no} was already sent as a Pickup message on WhatsApp. Sending again will deliver a second copy to ${bill?.mobile}.`
+        : `${BILL_NUMBER_LABEL} ${bill?.order_no} was already delivered on WhatsApp. Sending again will deliver a second copy to ${bill?.mobile}.`
+      : isPickup
+        ? `The Pickup message and order PDF for ${BILL_NUMBER_LABEL} ${bill?.order_no} will be sent to ${bill?.mobile} on WhatsApp.`
+        : `${BILL_NUMBER_LABEL} ${bill?.order_no} will be generated and sent to ${bill?.mobile} on WhatsApp.`;
 
   const isDisabled = !statusAllowsResend || resendMutation.isPending;
 
@@ -147,11 +168,7 @@ const WhatsAppResendAction = ({ bill, collectionId, variant = "icon", className 
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>{label}?</AlertDialogTitle>
-            <AlertDialogDescription>
-              {status === WHATSAPP_DELIVERY_STATUS.SUCCESS
-                ? `${BILL_NUMBER_LABEL} ${bill?.order_no} was already delivered on WhatsApp. Sending again will deliver a second copy to ${bill?.mobile}.`
-                : `${BILL_NUMBER_LABEL} ${bill?.order_no} will be generated and sent to ${bill?.mobile} on WhatsApp.`}
-            </AlertDialogDescription>
+            <AlertDialogDescription>{confirmDescription}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={resendMutation.isPending}>Cancel</AlertDialogCancel>
@@ -165,7 +182,7 @@ const WhatsAppResendAction = ({ bill, collectionId, variant = "icon", className 
       <WhatsAppServiceDisabledDialog
         open={dialog === "disabled"}
         onClose={() => setDialog(null)}
-        action="resend this order"
+        action={disabledServiceAction}
       />
     </>
   );

@@ -3,7 +3,15 @@ import { Lock } from "lucide-react";
 
 import WhatsAppCancelAction from "@/components/bills/WhatsAppCancelAction";
 import WhatsAppDeliveryStatus from "@/components/bills/WhatsAppDeliveryStatus";
-import { EDIT_LOCK_REASON, isBillLockedForEditing } from "@/lib/whatsappDelivery";
+import {
+  forceCancelPickupWhatsAppDelivery,
+  forceCancelOrderWhatsAppDelivery,
+} from "@/services/orders";
+import {
+  EDIT_LOCK_REASON,
+  getEditLockWhatsAppMetadataField,
+  isBillLockedForEditing,
+} from "@/lib/whatsappDelivery";
 
 /**
  * Shown on the update form while a WhatsApp delivery holds the order (ADR 0005).
@@ -18,16 +26,28 @@ const WhatsAppEditLockNotice = ({ bill, collectionId }) => {
     return null;
   }
 
+  const lockField = getEditLockWhatsAppMetadataField(bill) || "whatsapp_metadata";
+  const isPickupLock = lockField === "pickup_whatsapp_metadata";
+
   return (
     <div className="mx-5 mb-4 rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3">
       <div className="flex flex-wrap items-center gap-3">
         <Lock size={16} className="text-amber-600 shrink-0" />
         <div className="flex items-center gap-2 text-sm text-foreground">
           <span className="font-medium">Editing is locked</span>
-          <WhatsAppDeliveryStatus bill={bill} />
+          <WhatsAppDeliveryStatus bill={bill} metadataField={lockField} />
         </div>
         <div className="ml-auto">
-          <WhatsAppCancelAction bill={bill} collectionId={collectionId} variant="button" />
+          <WhatsAppCancelAction
+            bill={bill}
+            collectionId={collectionId}
+            variant="button"
+            metadataField={lockField}
+            cancelFn={isPickupLock ? forceCancelPickupWhatsAppDelivery : forceCancelOrderWhatsAppDelivery}
+            canceledSuccessFallback={
+              isPickupLock ? "Pickup WhatsApp delivery canceled" : "WhatsApp order delivery canceled"
+            }
+          />
         </div>
       </div>
       <p className="mt-2 text-sm text-muted-foreground">

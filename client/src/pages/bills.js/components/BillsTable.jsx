@@ -11,7 +11,7 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import { Eye, Lock, Pencil } from "lucide-react";
 import { Chip } from "@/components/ui/chip";
 import { useDebounce, useLocalStorage } from "@uidotdev/usehooks";
-import { getOrdersByCollectionId, getWholesaleOrdersCsvReport, updateOrderDeliveryStatus } from "@/services/orders";
+import { clearOrderReadyForPickup, forceCancelPickupWhatsAppDelivery, getOrdersByCollectionId, getWholesaleOrdersCsvReport, markOrderReadyForPickup, resendPickupWhatsAppDelivery, updateOrderDeliveryStatus } from "@/services/orders";
 import { toast } from "react-toastify";
 import { format, formatDate } from "date-fns";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -25,7 +25,7 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import WhatsAppCancelAction from "@/components/bills/WhatsAppCancelAction";
 import WhatsAppDeliveryStatus from "@/components/bills/WhatsAppDeliveryStatus";
 import WhatsAppResendAction from "@/components/bills/WhatsAppResendAction";
-import { billHasProcessingWhatsAppDelivery, EDIT_LOCK_REASON, getWhatsAppDeliveryPollIntervalMs, isBillLockedForEditing } from "@/lib/whatsappDelivery";
+import { billHasProcessingWhatsAppDelivery, canShowPickupWhatsAppResendAction, EDIT_LOCK_REASON, getPickupWhatsAppDeliveryStatus, getWhatsAppDeliveryPollIntervalMs, isBillLockedForEditing, orderHasPickupWhatsAppAttempt, WHATSAPP_DELIVERY_STATUS } from "@/lib/whatsappDelivery";
 import { BILL_NUMBER_LABEL } from "@jakkash/bill-pdf";
 
 const csvHeaders = [
@@ -62,8 +62,12 @@ const BillsTable = () => {
         advance: false,
         total_due: true,
         whatsapp_delivery_status: true,
+        ready_for_pickup_at: true,
+        pickup_whatsapp_delivery_status: true,
     });
     const [showDeliveryAlert, setShowDeliveryAlert] = useState({ status: false, data: null });
+    const [showReadyForPickupAlert, setShowReadyForPickupAlert] = useState({ status: false, data: null });
+    const [showClearReadyForPickupAlert, setShowClearReadyForPickupAlert] = useState({ status: false, data: null });
     const [columnOrder, setColumnOrder] = useState([]);
     const [search, setSearch] = useState("");
     const debouncedSearch = useDebounce(search, 300);
@@ -172,6 +176,57 @@ const BillsTable = () => {
                     );
                 },
             }),
+            columnHelper.accessor("ready_for_pickup_at", {
+                header: "Ready for pickup",
+                cell: (info) => {
+                    const order = info.row.original;
+                    const readyAt = info.getValue();
+                    const label = readyAt
+                        ? formatDate(new Date(readyAt), "dd/MM/yyyy HH:mm")
+                        : "Not ready";
+                    const pickupProcessing =
+                        getPickupWhatsAppDeliveryStatus(order) === WHATSAPP_DELIVERY_STATUS.PROCESSING;
+                    const canMark = !order.delivered_at && !readyAt;
+                    const canClear = !order.delivered_at && readyAt && !pickupProcessing;
+                    const readyLocked = Boolean(readyAt && pickupProcessing && !order.delivered_at);
+                    const chipTitle = readyLocked
+                        ? "Wait until the WhatsApp send finishes before clearing."
+                        : undefined;
+                    return (
+                        <Chip
+                            variant={"light"}
+                            border={"none"}
+                            size={"xs"}
+                            color={readyAt ? "green" : "gray"}
+                            className={
+                                canMark || canClear
+                                    ? "cursor-pointer"
+                                    : order.delivered_at || readyLocked
+                                        ? "opacity-40 cursor-not-allowed"
+                                        : ""
+                            }
+                            title={chipTitle}
+                            onClick={() => {
+                                if (canMark) {
+                                    setShowReadyForPickupAlert({
+                                        status: true,
+                                        data: { order_id: order.order_id, collection_id: activeCollection },
+                                    });
+                                    return;
+                                }
+                                if (canClear) {
+                                    setShowClearReadyForPickupAlert({
+                                        status: true,
+                                        data: { order_id: order.order_id, collection_id: activeCollection },
+                                    });
+                                }
+                            }}
+                        >
+                            {label}
+                        </Chip>
+                    );
+                },
+            }),
             columnHelper.accessor("delivered_at", {
                 header: "Is Delivered",
                 cell: (info) => {
@@ -194,6 +249,51 @@ const BillsTable = () => {
                         >
                             {deliveredAt}
                         </Chip>
+                    );
+                },
+            }),
+            columnHelper.display({
+                id: "pickup_whatsapp_delivery_status",
+                header: "Pickup WhatsApp",
+                cell: (info) => {
+                    if (!orderHasPickupWhatsAppAttempt(info.row.original)) {
+                        return (
+                            <Chip
+                                variant="light"
+                                border="none"
+                                size="xs"
+                                color="gray"
+                                className="opacity-40 cursor-default"
+                                title="Shows here after you mark the order ready for pickup"
+                            >
+                                —
+                            </Chip>
+                        );
+                    }
+                    return (
+                        <div className="flex items-center gap-1">
+                            <WhatsAppDeliveryStatus
+                                bill={info.row.original}
+                                metadataField="pickup_whatsapp_metadata"
+                            />
+                            <WhatsAppCancelAction
+                                bill={info.row.original}
+                                collectionId={activeCollection}
+                                metadataField="pickup_whatsapp_metadata"
+                                cancelFn={forceCancelPickupWhatsAppDelivery}
+                                canceledSuccessFallback="Pickup WhatsApp delivery canceled"
+                            />
+                            {canShowPickupWhatsAppResendAction(info.row.original) ? (
+                                <WhatsAppResendAction
+                                    bill={info.row.original}
+                                    collectionId={activeCollection}
+                                    metadataField="pickup_whatsapp_metadata"
+                                    resendFn={resendPickupWhatsAppDelivery}
+                                    queuedSuccessMessage="Pickup WhatsApp delivery queued"
+                                    disabledServiceAction="send the Pickup message again"
+                                />
+                            ) : null}
+                        </div>
                     );
                 },
             }),
@@ -242,12 +342,16 @@ const BillsTable = () => {
         manualPagination: true,
     });
 
+    const invalidateOrdersList = () => {
+        queryClient.invalidateQueries(["orders", activeCollection]);
+    };
+
     const updateOrderDeliveryStatusMutation = useMutation({
         mutationFn: updateOrderDeliveryStatus,
         onSuccess: () => {
             toast.success(`Delivery status updated successfully`)
             setShowDeliveryAlert({ status: false, data: null })
-            queryClient.invalidateQueries(["bills", activeCollection]);
+            invalidateOrdersList();
         },
         onError: (error) => {
             // Surface the server's reason (a delivery lock, say) instead of a
@@ -255,12 +359,50 @@ const BillsTable = () => {
             const response = error?.response?.data;
             setShowDeliveryAlert({ status: false, data: null });
             toast.error(response?.message || `Error updating delivery status ${error.message}`);
-            queryClient.invalidateQueries(["bills", activeCollection]);
+            invalidateOrdersList();
         }
+    });
+
+    const markOrderReadyForPickupMutation = useMutation({
+        mutationFn: markOrderReadyForPickup,
+        onSuccess: () => {
+            toast.success("Order marked ready for pickup");
+            setShowReadyForPickupAlert({ status: false, data: null });
+            invalidateOrdersList();
+        },
+        onError: (error) => {
+            const response = error?.response?.data;
+            setShowReadyForPickupAlert({ status: false, data: null });
+            toast.error(response?.message || `Error marking order ready for pickup: ${error.message}`);
+            invalidateOrdersList();
+        },
+    });
+
+    const clearOrderReadyForPickupMutation = useMutation({
+        mutationFn: clearOrderReadyForPickup,
+        onSuccess: () => {
+            toast.success("Ready for pickup cleared");
+            setShowClearReadyForPickupAlert({ status: false, data: null });
+            invalidateOrdersList();
+        },
+        onError: (error) => {
+            const response = error?.response?.data;
+            setShowClearReadyForPickupAlert({ status: false, data: null });
+            toast.error(response?.message || `Error clearing ready for pickup: ${error.message}`);
+            invalidateOrdersList();
+        },
     });
 
     const handleMarkAsDelivered = (data) => {
         updateOrderDeliveryStatusMutation.mutate({ ...data, data: { is_delivered: data.is_delivered } })
+    }
+
+    const handleMarkReadyForPickup = (data) => {
+        markOrderReadyForPickupMutation.mutate(data);
+    }
+
+    const handleClearReadyForPickup = (data) => {
+        clearOrderReadyForPickupMutation.mutate(data);
     }
 
     useEffect(() => {
@@ -285,6 +427,34 @@ const BillsTable = () => {
                     <AlertDialogFooter>
                         <AlertDialogCancel>Cancel</AlertDialogCancel>
                         <AlertDialogAction onClick={() => handleMarkAsDelivered(showDeliveryAlert.data)}>Continue</AlertDialogAction>
+                    </AlertDialogFooter>
+                </AlertDialogContent>
+            </AlertDialog>
+            <AlertDialog open={showReadyForPickupAlert.status} onOpenChange={(value) => !value && setShowReadyForPickupAlert({ status: false, data: null })}>
+                <AlertDialogContent>
+                    <AlertDialogHeader>
+                        <AlertDialogTitle>Mark this order ready for pickup?</AlertDialogTitle>
+                        <AlertDialogDescription>
+                            The client can collect this order. They may get a WhatsApp with the order PDF.
+                        </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                        <AlertDialogCancel>Cancel</AlertDialogCancel>
+                        <AlertDialogAction onClick={() => handleMarkReadyForPickup(showReadyForPickupAlert.data)}>Continue</AlertDialogAction>
+                    </AlertDialogFooter>
+                </AlertDialogContent>
+            </AlertDialog>
+            <AlertDialog open={showClearReadyForPickupAlert.status} onOpenChange={(value) => !value && setShowClearReadyForPickupAlert({ status: false, data: null })}>
+                <AlertDialogContent>
+                    <AlertDialogHeader>
+                        <AlertDialogTitle>Clear ready for pickup?</AlertDialogTitle>
+                        <AlertDialogDescription>
+                            The order will show as not ready again. Any WhatsApp already sent stays with the client.
+                        </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                        <AlertDialogCancel>Cancel</AlertDialogCancel>
+                        <AlertDialogAction onClick={() => handleClearReadyForPickup(showClearReadyForPickupAlert.data)}>Continue</AlertDialogAction>
                     </AlertDialogFooter>
                 </AlertDialogContent>
             </AlertDialog>

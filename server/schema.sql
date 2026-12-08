@@ -184,11 +184,29 @@ CREATE TABLE IF NOT EXISTS orders (
     -- NULL = not delivered. Set to now() when marked delivered.
     delivered_at      TIMESTAMPTZ DEFAULT NULL,
 
+    -- NULL = not ready for pickup. Set when the operator marks the shelf step.
+    ready_for_pickup_at TIMESTAMPTZ DEFAULT NULL,
+
     -- Latest WhatsApp bill delivery state (ADR-0004: latest state only,
     -- no attempt history). Keys must match
     -- services/whatsappBillMetadata.js -> createInitialWhatsAppMetadata().
     -- status: 'no' | 'processing' | 'success' | 'failed' | 'canceled'
     whatsapp_metadata JSONB NOT NULL DEFAULT '{
+      "status": "no",
+      "delivery_requested": false,
+      "delivery_requested_at": null,
+      "processing_started_at": null,
+      "completed_at": null,
+      "error_message": null,
+      "provider_message_id": null,
+      "provider_accepted_at": null,
+      "queue_job_id": null,
+      "cancel_requested": false,
+      "canceled_at": null
+    }'::jsonb,
+
+    -- Pickup message delivery state (separate from create-time WhatsApp Metadata).
+    pickup_whatsapp_metadata JSONB NOT NULL DEFAULT '{
       "status": "no",
       "delivery_requested": false,
       "delivery_requested_at": null,

@@ -10,9 +10,11 @@ import {
 import {
   buildCanceledWhatsAppMetadata,
   buildFailedWhatsAppMetadata,
+  buildProcessingWhatsAppMetadata,
   buildSuccessWhatsAppMetadata,
   createInitialWhatsAppMetadata,
   evaluateBillEditEligibility,
+  evaluateBillEditEligibilityFromBothMetadata,
   evaluateWhatsAppResendEligibility,
   EDIT_BLOCKING_WHATSAPP_DELIVERY_STATUSES,
   WHATSAPP_DELIVERY_STATUS,
@@ -86,6 +88,26 @@ describe("bill edit guard", () => {
     }
   });
 
+  it("locks editing when either create-time or Pickup delivery is processing", () => {
+    const pickupProcessing = buildProcessingWhatsAppMetadata(createInitialWhatsAppMetadata(), {
+      queueJobId: "pickup-job",
+    });
+    const createSettled = createInitialWhatsAppMetadata();
+
+    const blocked = evaluateBillEditEligibilityFromBothMetadata(
+      createSettled,
+      pickupProcessing
+    );
+    assert.equal(blocked.allowed, false);
+    assert.equal(blocked.status, WHATSAPP_DELIVERY_STATUS.PROCESSING);
+
+    const allowed = evaluateBillEditEligibilityFromBothMetadata(
+      buildSuccessWhatsAppMetadata(processingMetadata(), { providerMessageId: "wamid.ok" }),
+      buildFailedWhatsAppMetadata(pickupProcessing, new Error("provider rejected"))
+    );
+    assert.equal(allowed.allowed, true);
+  });
+
   it("repeats the same rule in the guarded UPDATE", () => {
     // The pre-check gives a clean error, but a delivery can be enqueued in the
     // gap before the write; the SQL has to refuse exactly the same statuses.
@@ -97,6 +119,11 @@ describe("bill edit guard", () => {
       condition,
       /COALESCE\(whatsapp_metadata->>'status', 'no'\)/,
       "missing metadata must read as 'no' so legacy bills stay editable"
+    );
+    assert.match(
+      condition,
+      /COALESCE\(pickup_whatsapp_metadata->>'status', 'no'\)/,
+      "pickup status must participate in the same guard"
     );
     assert.doesNotMatch(condition, /'processing'/, "status literals must not be inlined into SQL");
   });
@@ -141,6 +168,18 @@ describe("bill edit guard", () => {
       assert.throws(
         () => assertBillEditableFromMetadata('{"status":"processing"}'),
         BillEditBlockedError
+      );
+      assert.throws(
+        () =>
+          assertBillEditableFromMetadata(
+            '{"status":"success"}',
+            '{"status":"processing"}'
+          ),
+        BillEditBlockedError
+      );
+      assert.equal(
+        assertBillEditableFromMetadata('{"status":"success"}', '{"status":"failed"}').allowed,
+        true
       );
     });
   });

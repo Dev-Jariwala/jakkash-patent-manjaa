@@ -8,6 +8,43 @@ export const WHATSAPP_DELIVERY_STATUS = {
   CANCELED: "canceled",
 };
 
+/**
+ * Whether pickup_whatsapp_metadata reflects a mark-ready attempt. The row
+ * default (`delivery_requested: false`, status `no`) is not an attempt.
+ */
+export function orderHasPickupWhatsAppAttempt(rawMetadata) {
+  const metadata =
+    rawMetadata && typeof rawMetadata === "object" && !Array.isArray(rawMetadata)
+      ? rawMetadata
+      : null;
+
+  if (!metadata) {
+    return false;
+  }
+
+  if (metadata.delivery_requested) {
+    return true;
+  }
+
+  const status = metadata.status || WHATSAPP_DELIVERY_STATUS.NO;
+  return status !== WHATSAPP_DELIVERY_STATUS.NO;
+}
+
+/**
+ * Records a mark-ready while the WhatsApp service is off: status stays `no`,
+ * but the Pickup WhatsApp column can show the not-sent outcome of that attempt.
+ */
+export function buildPickupMarkedWithoutSendMetadata() {
+  const now = new Date().toISOString();
+
+  return {
+    ...createInitialWhatsAppMetadata(),
+    status: WHATSAPP_DELIVERY_STATUS.NO,
+    delivery_requested: true,
+    delivery_requested_at: now,
+  };
+}
+
 export function createInitialWhatsAppMetadata({ deliveryRequested = false } = {}) {
   return {
     status: WHATSAPP_DELIVERY_STATUS.NO,
@@ -128,6 +165,22 @@ export function evaluateBillEditEligibility(metadata) {
   }
 
   return { allowed: true, status };
+}
+
+/**
+ * Edit lock for create-time WhatsApp and Pickup message independently (PRD 65–67).
+ * Processing on either side blocks editing; settled outcomes on both allow it.
+ */
+export function evaluateBillEditEligibilityFromBothMetadata(
+  whatsappMetadata,
+  pickupMetadata
+) {
+  const createTime = evaluateBillEditEligibility(whatsappMetadata);
+  if (!createTime.allowed) {
+    return createTime;
+  }
+
+  return evaluateBillEditEligibility(pickupMetadata);
 }
 
 export function evaluateWhatsAppDeliveryJobState(metadata, jobId) {

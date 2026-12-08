@@ -1,3 +1,7 @@
+import {
+  buildProcessingWhatsAppMetadata,
+  createInitialWhatsAppMetadata,
+} from "../../services/whatsappBillMetadata.js";
 import { clone, createBill, createSilentLogger } from "./fixtures.mjs";
 
 /**
@@ -13,10 +17,21 @@ import { clone, createBill, createSilentLogger } from "./fixtures.mjs";
  */
 export function createBillDeliveryWorld({
   metadata,
+  pickupMetadata,
   bill: billOverrides = {},
   onFetch,
 } = {}) {
-  const bill = { ...createBill(billOverrides), whatsapp_metadata: metadata };
+  const bill = {
+    ...createBill(billOverrides),
+    whatsapp_metadata:
+      metadata !== undefined
+        ? metadata
+        : billOverrides.whatsapp_metadata ?? createInitialWhatsAppMetadata(),
+    pickup_whatsapp_metadata:
+      pickupMetadata !== undefined
+        ? pickupMetadata
+        : billOverrides.pickup_whatsapp_metadata ?? createInitialWhatsAppMetadata(),
+  };
   const calls = {
     fetches: 0,
     pdfGenerations: 0,
@@ -29,14 +44,22 @@ export function createBillDeliveryWorld({
     bill,
     calls,
 
-    /** Current metadata, as the database holds it. */
+    /** Current create-time metadata, as the database holds it. */
     get metadata() {
       return bill.whatsapp_metadata;
+    },
+
+    get pickupMetadata() {
+      return bill.pickup_whatsapp_metadata;
     },
 
     /** Simulates an operator cancel or a resend landing mid-job. */
     setMetadata(next) {
       bill.whatsapp_metadata = next;
+    },
+
+    setPickupMetadata(next) {
+      bill.pickup_whatsapp_metadata = next;
     },
 
     deps: {
@@ -67,8 +90,13 @@ export function createBillDeliveryWorld({
       },
 
       async sendBillDocumentOnWhatsApp({ pdfBuffer, filename, bill: sentBill }) {
-        calls.sends.push({ pdfBuffer, filename, bill: sentBill });
+        calls.sends.push({ kind: "order", pdfBuffer, filename, bill: sentBill });
         return { providerMessageId: `wamid.${calls.sends.length}` };
+      },
+
+      async sendPickupBillDocumentOnWhatsApp({ pdfBuffer, filename, bill: sentBill }) {
+        calls.sends.push({ kind: "pickup", pdfBuffer, filename, bill: sentBill });
+        return { providerMessageId: `wamid.pickup.${calls.sends.length}` };
       },
 
       // Mirrors the guarded outcome UPDATE: the job must still own the bill and
@@ -101,15 +129,53 @@ export function createBillDeliveryWorld({
         bill.whatsapp_metadata = next;
         return { persisted: true, bill: clone(bill) };
       },
+
+      async persistPickupWhatsAppDeliveryOutcome({ metadata: next, jobId }) {
+        calls.outcomeWrites.push({ metadata: next, jobId, channel: "pickup" });
+        const current = bill.pickup_whatsapp_metadata;
+        const owns = current?.queue_job_id === jobId;
+        const canceled = Boolean(current?.cancel_requested) || current?.status === "canceled";
+
+        if (!owns || canceled) {
+          return { persisted: false, bill: null };
+        }
+
+        bill.pickup_whatsapp_metadata = next;
+        return { persisted: true, bill: clone(bill) };
+      },
+
+      async persistPickupWhatsAppDeliveryCancellation({ metadata: next, jobId, allowedStatuses }) {
+        calls.cancelWrites.push({ metadata: next, jobId, allowedStatuses, channel: "pickup" });
+        const current = bill.pickup_whatsapp_metadata;
+        const sameJob = (current?.queue_job_id ?? null) === (jobId ?? null);
+
+        if (!sameJob || !allowedStatuses.includes(current?.status)) {
+          return { persisted: false, bill: null };
+        }
+
+        bill.pickup_whatsapp_metadata = next;
+        return { persisted: true, bill: clone(bill) };
+      },
     },
   };
 
   return world;
 }
 
-export function createJob({ world, jobId = "job-a" }) {
+export function createJob({ world, jobId = "job-a", kind } = {}) {
   return {
     id: jobId,
-    data: { billId: world.bill.bill_id, collectionId: world.bill.collection_id },
+    data: {
+      billId: world.bill.bill_id,
+      collectionId: world.bill.collection_id,
+      ...(kind ? { kind } : {}),
+    },
   };
+}
+
+export function processingPickupMetadata(queueJobId = "pickup-job-a") {
+  return buildProcessingWhatsAppMetadata(
+    createInitialWhatsAppMetadata({ deliveryRequested: true }),
+    { queueJobId }
+  );
 }

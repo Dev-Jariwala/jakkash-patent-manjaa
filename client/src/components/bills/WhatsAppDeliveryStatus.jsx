@@ -12,8 +12,8 @@ import {
   WHATSAPP_DELIVERY_STATUS,
 } from "@/lib/whatsappDelivery";
 
-const WhatsAppDeliveryStatus = ({ bill, className }) => {
-  const metadata = parseWhatsAppMetadata(bill?.whatsapp_metadata);
+const WhatsAppDeliveryStatus = ({ bill, metadataField = "whatsapp_metadata", className }) => {
+  const metadata = parseWhatsAppMetadata(bill?.[metadataField]);
   const status = getWhatsAppDeliveryStatus(metadata);
   const isProcessing = status === WHATSAPP_DELIVERY_STATUS.PROCESSING;
   const startedAt = getProcessingStartedAt(metadata);

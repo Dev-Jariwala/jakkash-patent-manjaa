@@ -13,11 +13,20 @@ import {
   persistWhatsAppDeliveryOutcome,
   WORKER_CANCEL_OVERWRITABLE_STATUSES,
 } from "../services/whatsappBillDeliveryPersistence.js";
+import {
+  persistPickupWhatsAppDeliveryCancellation,
+  persistPickupWhatsAppDeliveryOutcome,
+} from "../services/whatsappPickupDeliveryPersistence.js";
 import { parseWhatsAppMetadata } from "../services/whatsappBillDeliveryErrors.js";
 import {
   normalizeDeliveryError,
   sendBillDocumentOnWhatsApp,
+  sendPickupBillDocumentOnWhatsApp,
 } from "../services/whatsappProvider.js";
+
+export const WHATSAPP_BILL_DELIVERY_JOB_KIND = {
+  PICKUP: "pickup",
+};
 
 export class WhatsAppDeliveryPersistenceAfterSendError extends Error {
   constructor(providerMessageId, originalError) {
@@ -44,23 +53,60 @@ export const defaultDeliveryDependencies = {
   generateBillPdfBuffer,
   buildBillPdfFilename,
   sendBillDocumentOnWhatsApp,
+  sendPickupBillDocumentOnWhatsApp,
   persistWhatsAppDeliveryOutcome,
   persistWhatsAppDeliveryCancellation,
+  persistPickupWhatsAppDeliveryOutcome,
+  persistPickupWhatsAppDeliveryCancellation,
   logger: console,
 };
 
-async function loadDeliveryContext({ billId, collectionId }, deps) {
+function resolveDeliveryChannel(jobData) {
+  return jobData?.kind === WHATSAPP_BILL_DELIVERY_JOB_KIND.PICKUP ? "pickup" : "order";
+}
+
+function createChannelBindings(deps, channel) {
+  if (channel === "pickup") {
+    return {
+      channel,
+      readMetadata(bill) {
+        return parseWhatsAppMetadata(bill.pickup_whatsapp_metadata);
+      },
+      metadataOnBill(bill) {
+        return bill?.pickup_whatsapp_metadata;
+      },
+      persistOutcome: deps.persistPickupWhatsAppDeliveryOutcome,
+      persistCancellation: deps.persistPickupWhatsAppDeliveryCancellation,
+      sendDocument: deps.sendPickupBillDocumentOnWhatsApp,
+    };
+  }
+
+  return {
+    channel,
+    readMetadata(bill) {
+      return parseWhatsAppMetadata(bill.whatsapp_metadata);
+    },
+    metadataOnBill(bill) {
+      return bill?.whatsapp_metadata;
+    },
+    persistOutcome: deps.persistWhatsAppDeliveryOutcome,
+    persistCancellation: deps.persistWhatsAppDeliveryCancellation,
+    sendDocument: deps.sendBillDocumentOnWhatsApp,
+  };
+}
+
+async function loadDeliveryContext({ billId, collectionId }, deps, channelBindings) {
   const bill = await deps.fetchBillForDelivery({ billId, collectionId });
-  const metadata = parseWhatsAppMetadata(bill.whatsapp_metadata);
+  const metadata = channelBindings.readMetadata(bill);
   return { bill, metadata };
 }
 
 async function persistDeliveryFailure(
   { billId, collectionId, existingMetadata, error, jobId },
-  deps
+  channelBindings
 ) {
   const failedMetadata = buildFailedWhatsAppMetadata(existingMetadata, error);
-  return deps.persistWhatsAppDeliveryOutcome({
+  return channelBindings.persistOutcome({
     billId,
     collectionId,
     metadata: failedMetadata,
@@ -75,10 +121,10 @@ async function persistDeliveryFailure(
  */
 async function persistDeliveryCanceled(
   { billId, collectionId, existingMetadata, jobId },
-  deps
+  channelBindings
 ) {
   const canceledMetadata = buildCanceledWhatsAppMetadata(existingMetadata);
-  return deps.persistWhatsAppDeliveryCancellation({
+  return channelBindings.persistCancellation({
     billId,
     collectionId,
     metadata: canceledMetadata,
@@ -92,8 +138,12 @@ async function persistDeliveryCanceled(
  * (PRD 41, ADR 0006). Re-reads the bill rather than trusting the copy this job
  * started with, because the operator's cancel lands in the database, not here.
  */
-async function resolveDeliveryJobState({ billId, collectionId, jobId }, deps) {
-  const { bill, metadata } = await loadDeliveryContext({ billId, collectionId }, deps);
+async function resolveDeliveryJobState({ billId, collectionId, jobId }, deps, channelBindings) {
+  const { bill, metadata } = await loadDeliveryContext(
+    { billId, collectionId },
+    deps,
+    channelBindings
+  );
   const evaluation = evaluateWhatsAppDeliveryJobState(metadata, jobId);
 
   if (evaluation.action === "abort") {
@@ -117,7 +167,7 @@ async function resolveDeliveryJobState({ billId, collectionId, jobId }, deps) {
   if (evaluation.action === "canceled") {
     const cancelWrite = await persistDeliveryCanceled(
       { billId, collectionId, existingMetadata: metadata, jobId },
-      deps
+      channelBindings
     );
     deps.logger.warn(
       `[whatsapp-delivery-worker] Cancel detected for bill ${billId}; delivery stopped`
@@ -125,7 +175,7 @@ async function resolveDeliveryJobState({ billId, collectionId, jobId }, deps) {
     return {
       outcome: "canceled",
       bill,
-      metadata: cancelWrite.bill?.whatsapp_metadata || metadata,
+      metadata: channelBindings.metadataOnBill(cancelWrite.bill) || metadata,
       status: WHATSAPP_DELIVERY_STATUS.CANCELED,
     };
   }
@@ -142,13 +192,13 @@ async function resolveDeliveryJobState({ billId, collectionId, jobId }, deps) {
  * or `null` to carry on. Keeps the four checkpoints in the send path reading as
  * checkpoints instead of four copies of the same branch.
  */
-function stopResultFor(state, { billId, collectionId }) {
+function stopResultFor(state, { billId, collectionId, channel }) {
   if (state.outcome === "skipped") {
-    return { billId, collectionId, skipped: true, status: state.status };
+    return { billId, collectionId, skipped: true, status: state.status, kind: channel };
   }
 
   if (state.outcome === "canceled") {
-    return { billId, collectionId, canceled: true, status: state.status };
+    return { billId, collectionId, canceled: true, status: state.status, kind: channel };
   }
 
   return null;
@@ -162,12 +212,15 @@ export async function processWhatsAppBillDeliveryJob(job, dependencies) {
   const deps = { ...defaultDeliveryDependencies, ...overrides };
   const { billId, collectionId } = job.data;
   const jobId = job.id;
+  const channel = resolveDeliveryChannel(job.data);
+  const channelBindings = createChannelBindings(deps, channel);
 
   deps.logger.log(
-    `[whatsapp-delivery-worker] Processing queue job ${jobId} for bill ${billId} (collection ${collectionId})`
+    `[whatsapp-delivery-worker] Processing queue job ${jobId} for bill ${billId} (collection ${collectionId}, ${channel})`
   );
 
-  const checkpoint = () => resolveDeliveryJobState({ billId, collectionId, jobId }, deps);
+  const checkpoint = () =>
+    resolveDeliveryJobState({ billId, collectionId, jobId }, deps, channelBindings);
 
   let initialState;
   try {
@@ -180,7 +233,7 @@ export async function processWhatsAppBillDeliveryJob(job, dependencies) {
     throw error;
   }
 
-  const initialStop = stopResultFor(initialState, { billId, collectionId });
+  const initialStop = stopResultFor(initialState, { billId, collectionId, channel });
   if (initialStop) {
     return initialStop;
   }
@@ -194,7 +247,7 @@ export async function processWhatsAppBillDeliveryJob(job, dependencies) {
     pdfBuffer = await deps.generateBillPdfBuffer(bill);
 
     const afterPdfState = await checkpoint();
-    const afterPdfStop = stopResultFor(afterPdfState, { billId, collectionId });
+    const afterPdfStop = stopResultFor(afterPdfState, { billId, collectionId, channel });
     if (afterPdfStop) {
       return afterPdfStop;
     }
@@ -202,14 +255,14 @@ export async function processWhatsAppBillDeliveryJob(job, dependencies) {
     currentMetadata = afterPdfState.metadata;
 
     const filename = deps.buildBillPdfFilename(bill);
-    ({ providerMessageId } = await deps.sendBillDocumentOnWhatsApp({
+    ({ providerMessageId } = await channelBindings.sendDocument({
       pdfBuffer,
       filename,
       bill,
     }));
 
     const beforePersistState = await checkpoint();
-    const beforePersistStop = stopResultFor(beforePersistState, { billId, collectionId });
+    const beforePersistStop = stopResultFor(beforePersistState, { billId, collectionId, channel });
     if (beforePersistStop) {
       return beforePersistStop;
     }
@@ -218,7 +271,7 @@ export async function processWhatsAppBillDeliveryJob(job, dependencies) {
     const providerAcceptedMetadata = buildProviderAcceptedWhatsAppMetadata(currentMetadata, {
       providerMessageId,
     });
-    const providerAcceptance = await deps.persistWhatsAppDeliveryOutcome({
+    const providerAcceptance = await channelBindings.persistOutcome({
       billId,
       collectionId,
       metadata: providerAcceptedMetadata,
@@ -226,8 +279,6 @@ export async function processWhatsAppBillDeliveryJob(job, dependencies) {
     });
 
     if (!providerAcceptance.persisted) {
-      // A cancel landed after the provider already accepted the send. The bill
-      // keeps its `canceled` state; the delivered copy is noted for reconciliation.
       deps.logger.warn(
         `[whatsapp-delivery-worker] Bill ${billId} was canceled after the provider accepted message ${providerMessageId}; keeping canceled state`
       );
@@ -237,14 +288,14 @@ export async function processWhatsAppBillDeliveryJob(job, dependencies) {
         canceled: true,
         status: WHATSAPP_DELIVERY_STATUS.CANCELED,
         providerMessageId,
+        kind: channel,
       };
     }
 
-    currentMetadata =
-      providerAcceptance.bill.whatsapp_metadata || providerAcceptedMetadata;
+    currentMetadata = channelBindings.metadataOnBill(providerAcceptance.bill) || providerAcceptedMetadata;
 
     const beforeSuccessState = await checkpoint();
-    const beforeSuccessStop = stopResultFor(beforeSuccessState, { billId, collectionId });
+    const beforeSuccessStop = stopResultFor(beforeSuccessState, { billId, collectionId, channel });
     if (beforeSuccessStop) {
       return beforeSuccessStop;
     }
@@ -253,7 +304,7 @@ export async function processWhatsAppBillDeliveryJob(job, dependencies) {
     const successMetadata = buildSuccessWhatsAppMetadata(currentMetadata, {
       providerMessageId,
     });
-    const successWrite = await deps.persistWhatsAppDeliveryOutcome({
+    const successWrite = await channelBindings.persistOutcome({
       billId,
       collectionId,
       metadata: successMetadata,
@@ -261,8 +312,6 @@ export async function processWhatsAppBillDeliveryJob(job, dependencies) {
     });
 
     if (!successWrite.persisted) {
-      // Last line of defence against a late success overwriting a cancel that
-      // landed between the checkpoint above and this write (PRD 43).
       deps.logger.warn(
         `[whatsapp-delivery-worker] Bill ${billId} was canceled before success could be recorded (provider message ${providerMessageId}); keeping canceled state`
       );
@@ -272,6 +321,7 @@ export async function processWhatsAppBillDeliveryJob(job, dependencies) {
         canceled: true,
         status: WHATSAPP_DELIVERY_STATUS.CANCELED,
         providerMessageId,
+        kind: channel,
       };
     }
 
@@ -282,9 +332,9 @@ export async function processWhatsAppBillDeliveryJob(job, dependencies) {
     return {
       billId,
       collectionId,
-      status:
-        successWrite.bill.whatsapp_metadata?.status || WHATSAPP_DELIVERY_STATUS.SUCCESS,
+      status: channelBindings.metadataOnBill(successWrite.bill)?.status || WHATSAPP_DELIVERY_STATUS.SUCCESS,
       providerMessageId,
+      kind: channel,
     };
   } catch (error) {
     if (providerMessageId) {
@@ -302,13 +352,17 @@ export async function processWhatsAppBillDeliveryJob(job, dependencies) {
     );
 
     try {
-      const latestState = await loadDeliveryContext({ billId, collectionId }, deps);
+      const latestState = await loadDeliveryContext(
+        { billId, collectionId },
+        deps,
+        channelBindings
+      );
       const latestEvaluation = evaluateWhatsAppDeliveryJobState(latestState.metadata, jobId);
 
       if (latestEvaluation.action === "canceled") {
         await persistDeliveryCanceled(
           { billId, collectionId, existingMetadata: latestState.metadata, jobId },
-          deps
+          channelBindings
         );
         deps.logger.warn(
           `[whatsapp-delivery-worker] Delivery failed for bill ${billId} but cancel was requested; persisted canceled`
@@ -318,6 +372,7 @@ export async function processWhatsAppBillDeliveryJob(job, dependencies) {
           collectionId,
           canceled: true,
           status: WHATSAPP_DELIVERY_STATUS.CANCELED,
+          kind: channel,
         };
       }
 
@@ -330,6 +385,7 @@ export async function processWhatsAppBillDeliveryJob(job, dependencies) {
           collectionId,
           skipped: true,
           status: latestEvaluation.status,
+          kind: channel,
         };
       }
 
@@ -341,7 +397,7 @@ export async function processWhatsAppBillDeliveryJob(job, dependencies) {
           error: deliveryError,
           jobId,
         },
-        deps
+        channelBindings
       );
 
       if (failureWrite.persisted) {

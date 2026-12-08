@@ -48,11 +48,11 @@ export async function closeWhatsAppBillDeliveryQueue() {
   await queue.close();
 }
 
-export async function enqueueWhatsAppBillDelivery({ billId, collectionId, jobId }) {
+export async function enqueueWhatsAppBillDelivery({ billId, collectionId, jobId, kind }) {
   const queue = getWhatsAppBillDeliveryQueue();
   return queue.add(
     "deliver-bill",
-    { billId, collectionId },
+    { billId, collectionId, ...(kind ? { kind } : {}) },
     { jobId }
   );
 }

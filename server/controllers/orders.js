@@ -7,6 +7,9 @@ import { resolveCreateBillWhatsAppMetadata } from "../services/whatsappBillMetad
 import { enqueueBillWhatsAppDelivery as enqueueOrderWhatsAppDelivery } from "../services/whatsappBillDeliveryEnqueue.js";
 import { resendBillWhatsAppDelivery as resendOrderWhatsAppDeliveryService } from "../services/whatsappBillDeliveryResend.js";
 import { forceCancelBillWhatsAppDelivery as forceCancelOrderWhatsAppDeliveryService } from "../services/whatsappBillDeliveryCancel.js";
+import { resendPickupWhatsAppDelivery as resendPickupWhatsAppDeliveryService } from "../services/whatsappPickupDeliveryResend.js";
+import { forceCancelPickupWhatsAppDelivery as forceCancelPickupWhatsAppDeliveryService } from "../services/whatsappPickupDeliveryCancel.js";
+import { EnqueueWhatsAppPickupDeliveryError } from "../services/whatsappPickupDeliveryEnqueue.js";
 import {
   assertBillEditableDuringWhatsAppDelivery,
   assertBillEditableFromMetadata,
@@ -14,6 +17,14 @@ import {
   EDIT_BLOCKING_STATUSES_PARAM,
   explainRejectedBillUpdate,
 } from "../services/whatsappBillEditGuard.js";
+import {
+  markOrderReadyForPickup as markOrderReadyForPickupService,
+  MarkOrderReadyForPickupError,
+} from "../services/markOrderReadyForPickupApply.js";
+import {
+  clearOrderReadyForPickup as clearOrderReadyForPickupService,
+  ClearOrderReadyForPickupError,
+} from "../services/clearOrderReadyForPickupApply.js";
 import { applyBillCreateClientSync } from "../services/clientMaintenance.js";
 import {
   createClientMaintenanceDeps,
@@ -185,6 +196,59 @@ export const resendOrderWhatsAppDelivery = async (req, res) => {
   }
 };
 
+export const clearOrderReadyForPickupHandler = async (req, res) => {
+  const { order_id, collection_id } = req.params;
+  try {
+    const result = await clearOrderReadyForPickupService({
+      billId: order_id,
+      collectionId: collection_id,
+    });
+
+    res.status(200).json({
+      message: "Ready for pickup cleared",
+      order: result.order,
+      clear_ready: result.clear_ready,
+    });
+  } catch (error) {
+    if (error instanceof ClearOrderReadyForPickupError) {
+      return res.status(error.statusCode).json({
+        success: false,
+        message: error.message,
+        code: error.code,
+        reason: error.reason,
+      });
+    }
+    handleError("clearOrderReadyForPickup", res, error);
+  }
+};
+
+export const markOrderReadyForPickupHandler = async (req, res) => {
+  const { order_id, collection_id } = req.params;
+  try {
+    const result = await markOrderReadyForPickupService({
+      billId: order_id,
+      collectionId: collection_id,
+    });
+
+    res.status(200).json({
+      message: "Order marked ready for pickup",
+      order: result.order,
+      mark_ready: result.mark_ready,
+      pickup_delivery: result.pickup_delivery,
+    });
+  } catch (error) {
+    if (error instanceof MarkOrderReadyForPickupError) {
+      return res.status(error.statusCode).json({
+        success: false,
+        message: error.message,
+        code: error.code,
+        reason: error.reason,
+      });
+    }
+    handleError("markOrderReadyForPickup", res, error);
+  }
+};
+
 export const forceCancelOrderWhatsAppDelivery = async (req, res) => {
   const { order_id, collection_id } = req.params;
   try {
@@ -208,6 +272,68 @@ export const forceCancelOrderWhatsAppDelivery = async (req, res) => {
     });
   } catch (error) {
     handleError('forceCancelOrderWhatsAppDelivery', res, error);
+  }
+};
+
+export const resendPickupWhatsAppDelivery = async (req, res) => {
+  const { order_id, collection_id } = req.params;
+  try {
+    const order = await resendPickupWhatsAppDeliveryService({
+      billId: order_id,
+      collectionId: collection_id,
+    });
+
+    res.status(202).json({
+      message: "Pickup WhatsApp delivery queued successfully",
+      order,
+      pickup_delivery: {
+        queued: true,
+        status: order?.pickup_whatsapp_metadata?.status || "processing",
+      },
+    });
+  } catch (error) {
+    if (error instanceof EnqueueWhatsAppPickupDeliveryError) {
+      console.error(`Error enqueueing Pickup WhatsApp resend for order ${order_id}:`, error);
+      return res.status(502).json({
+        success: false,
+        message: error.message || "Failed to queue Pickup WhatsApp delivery",
+        code: "WHATSAPP_PICKUP_RESEND_ENQUEUE_FAILED",
+        order: error.bill,
+        pickup_delivery: {
+          queued: false,
+          status: error.bill?.pickup_whatsapp_metadata?.status || "failed",
+          warning: error.message,
+        },
+      });
+    }
+
+    handleError("resendPickupWhatsAppDelivery", res, error);
+  }
+};
+
+export const forceCancelPickupWhatsAppDelivery = async (req, res) => {
+  const { order_id, collection_id } = req.params;
+  try {
+    const { bill: order, jobRemoved, jobState, workerAbortPending } =
+      await forceCancelPickupWhatsAppDeliveryService({
+        billId: order_id,
+        collectionId: collection_id,
+      });
+
+    res.status(200).json({
+      message: workerAbortPending
+        ? "Pickup WhatsApp delivery canceled. The attempt already in progress will stop shortly."
+        : "Pickup WhatsApp delivery canceled",
+      order,
+      pickup_delivery: {
+        status: order?.pickup_whatsapp_metadata?.status || "canceled",
+        job_removed: jobRemoved,
+        job_state: jobState,
+        worker_abort_pending: workerAbortPending,
+      },
+    });
+  } catch (error) {
+    handleError("forceCancelPickupWhatsAppDelivery", res, error);
   }
 };
 
@@ -434,7 +560,7 @@ export const updateOrderDeliveryStatus = async (req, res) => {
     // Marking delivered rolls total_due into advance, and both are printed on
     // the bill PDF, so this is a bill change like any other and must not land
     // while a delivery is generating that PDF (ADR 0005).
-    assertBillEditableFromMetadata(order.whatsapp_metadata);
+    assertBillEditableFromMetadata(order.whatsapp_metadata, order.pickup_whatsapp_metadata);
 
     const nextAdvance = is_delivered && Number(order.total_due) > 0
       ? Number(order.advance) + Number(order.total_due)
@@ -483,7 +609,7 @@ export const updateOrderPaymentStatus = async (req, res) => {
 
     // advance and total_due are both printed on the bill PDF, so marking paid
     // mid-delivery would send a document the operator never reviewed (ADR 0005).
-    assertBillEditableFromMetadata(order.whatsapp_metadata);
+    assertBillEditableFromMetadata(order.whatsapp_metadata, order.pickup_whatsapp_metadata);
 
     const nextAdvance = Number(order.advance) + Number(order.total_due);
 

@@ -12,8 +12,13 @@ import {
   createInitialWhatsAppMetadata,
   WHATSAPP_DELIVERY_STATUS,
 } from "../services/whatsappBillMetadata.js";
-import { createBillDeliveryWorld, createJob } from "./helpers/billDeliveryWorld.mjs";
+import {
+  createBillDeliveryWorld,
+  createJob,
+  processingPickupMetadata,
+} from "./helpers/billDeliveryWorld.mjs";
 import { processingMetadata } from "./helpers/fixtures.mjs";
+import { WHATSAPP_BILL_DELIVERY_JOB_KIND } from "../workers/processWhatsAppBillDeliveryJob.js";
 
 /**
  * Worker orchestration: the seam the PRD names as highest priority (PRD 45).
@@ -256,6 +261,39 @@ describe("WhatsApp bill delivery worker", () => {
     assert.equal(result.skipped, true);
     assert.equal(result.status, WHATSAPP_DELIVERY_STATUS.NO);
     assert.equal(world.calls.sends.length, 0);
+  });
+
+  it("delivers a pickup job on the pickup template and records success on pickup status only", async () => {
+    const createTimeMeta = processingMetadata("create-job");
+    const pickupMeta = processingPickupMetadata("pickup-job-a");
+    const world = createBillDeliveryWorld({
+      metadata: createTimeMeta,
+      pickupMetadata: pickupMeta,
+    });
+
+    const result = await processWhatsAppBillDeliveryJob(
+      createJob({ world, jobId: "pickup-job-a", kind: WHATSAPP_BILL_DELIVERY_JOB_KIND.PICKUP }),
+      world.deps
+    );
+
+    assert.equal(result.status, WHATSAPP_DELIVERY_STATUS.SUCCESS);
+    assert.equal(result.kind, "pickup");
+    assert.equal(world.pickupMetadata.status, WHATSAPP_DELIVERY_STATUS.SUCCESS);
+    assert.equal(world.metadata.status, WHATSAPP_DELIVERY_STATUS.PROCESSING);
+    assert.equal(world.metadata.queue_job_id, "create-job");
+    assert.equal(world.calls.sends.length, 1);
+    assert.equal(world.calls.sends[0].kind, "pickup");
+    assert.equal(world.calls.sends[0].bill.order_no, world.bill.order_no);
+  });
+
+  it("still uses the Order Delivery Template when the job has no kind", async () => {
+    const world = createBillDeliveryWorld({ metadata: processingMetadata("job-a") });
+
+    await processWhatsAppBillDeliveryJob(createJob({ world }), world.deps);
+
+    assert.equal(world.calls.sends[0].kind, "order");
+    assert.equal(world.metadata.status, WHATSAPP_DELIVERY_STATUS.SUCCESS);
+    assert.equal(world.pickupMetadata.status, WHATSAPP_DELIVERY_STATUS.NO);
   });
 
   it("ignores the job token BullMQ passes as the second argument", async () => {

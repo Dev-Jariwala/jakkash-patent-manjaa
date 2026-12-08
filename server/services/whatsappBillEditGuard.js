@@ -5,7 +5,7 @@ import {
 } from "./whatsappBillDeliveryErrors.js";
 import {
   createInitialWhatsAppMetadata,
-  evaluateBillEditEligibility,
+  evaluateBillEditEligibilityFromBothMetadata,
   EDIT_BLOCKING_WHATSAPP_DELIVERY_STATUSES,
 } from "./whatsappBillMetadata.js";
 
@@ -39,11 +39,16 @@ export class BillUpdateFailedError extends Error {
  *
  * @throws {BillEditBlockedError}
  */
-export function assertBillEditableFromMetadata(rawMetadata) {
-  const metadata =
-    parseWhatsAppMetadata(rawMetadata) || createInitialWhatsAppMetadata();
+export function assertBillEditableFromMetadata(rawWhatsappMetadata, rawPickupMetadata) {
+  const whatsappMetadata =
+    parseWhatsAppMetadata(rawWhatsappMetadata) || createInitialWhatsAppMetadata();
+  const pickupMetadata =
+    parseWhatsAppMetadata(rawPickupMetadata) || createInitialWhatsAppMetadata();
 
-  const eligibility = evaluateBillEditEligibility(metadata);
+  const eligibility = evaluateBillEditEligibilityFromBothMetadata(
+    whatsappMetadata,
+    pickupMetadata
+  );
   if (!eligibility.allowed) {
     throw new BillEditBlockedError(eligibility);
   }
@@ -66,11 +71,13 @@ export const EDIT_BLOCKING_STATUSES_PARAM = EDIT_BLOCKING_WHATSAPP_DELIVERY_STAT
  * `COALESCE(..., 'no')` keeps bills created before the feature shipped editable.
  */
 export const BILL_EDITABLE_SQL_CONDITION = (statusesParam) =>
-  `COALESCE(whatsapp_metadata->>'status', 'no') <> ALL(${statusesParam}::text[])`;
+  `COALESCE(whatsapp_metadata->>'status', 'no') <> ALL(${statusesParam}::text[])
+   AND COALESCE(pickup_whatsapp_metadata->>'status', 'no') <> ALL(${statusesParam}::text[])`;
 
 async function readBillDeliveryMetadata({ billId, collectionId }) {
   const [bill] = await query(
-    "SELECT whatsapp_metadata FROM orders WHERE order_id = $1 AND collection_id = $2",
+    `SELECT whatsapp_metadata, pickup_whatsapp_metadata
+     FROM orders WHERE order_id = $1 AND collection_id = $2`,
     [billId, collectionId]
   );
 
@@ -78,9 +85,13 @@ async function readBillDeliveryMetadata({ billId, collectionId }) {
     return null;
   }
 
-  return (
-    parseWhatsAppMetadata(bill.whatsapp_metadata) || createInitialWhatsAppMetadata()
-  );
+  return {
+    whatsapp:
+      parseWhatsAppMetadata(bill.whatsapp_metadata) || createInitialWhatsAppMetadata(),
+    pickup:
+      parseWhatsAppMetadata(bill.pickup_whatsapp_metadata) ||
+      createInitialWhatsAppMetadata(),
+  };
 }
 
 /**
@@ -91,13 +102,16 @@ async function readBillDeliveryMetadata({ billId, collectionId }) {
  * @throws {BillNotFoundError|BillEditBlockedError}
  */
 export async function assertBillEditableDuringWhatsAppDelivery({ billId, collectionId }) {
-  const metadata = await readBillDeliveryMetadata({ billId, collectionId });
+  const metadataPair = await readBillDeliveryMetadata({ billId, collectionId });
 
-  if (!metadata) {
+  if (!metadataPair) {
     throw new BillNotFoundError();
   }
 
-  const eligibility = evaluateBillEditEligibility(metadata);
+  const eligibility = evaluateBillEditEligibilityFromBothMetadata(
+    metadataPair.whatsapp,
+    metadataPair.pickup
+  );
   if (!eligibility.allowed) {
     throw new BillEditBlockedError(eligibility);
   }
@@ -115,13 +129,16 @@ export async function explainRejectedBillUpdate({
   collectionId,
   fallbackMessage,
 }) {
-  const metadata = await readBillDeliveryMetadata({ billId, collectionId });
+  const metadataPair = await readBillDeliveryMetadata({ billId, collectionId });
 
-  if (!metadata) {
+  if (!metadataPair) {
     return new BillNotFoundError();
   }
 
-  const eligibility = evaluateBillEditEligibility(metadata);
+  const eligibility = evaluateBillEditEligibilityFromBothMetadata(
+    metadataPair.whatsapp,
+    metadataPair.pickup
+  );
   if (!eligibility.allowed) {
     return new BillEditBlockedError(eligibility);
   }

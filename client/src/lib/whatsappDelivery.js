@@ -40,13 +40,42 @@ export function parseWhatsAppMetadata(metadata) {
   return metadata;
 }
 
-export function getWhatsAppDeliveryStatus(billOrMetadata) {
-  const metadata =
-    billOrMetadata?.whatsapp_metadata !== undefined
-      ? parseWhatsAppMetadata(billOrMetadata.whatsapp_metadata)
-      : parseWhatsAppMetadata(billOrMetadata);
+export function getWhatsAppDeliveryStatus(billOrMetadata, { field = "whatsapp_metadata" } = {}) {
+  let metadata = null;
+
+  if (billOrMetadata?.[field] !== undefined) {
+    metadata = parseWhatsAppMetadata(billOrMetadata[field]);
+  } else if (field === "whatsapp_metadata") {
+    metadata = parseWhatsAppMetadata(billOrMetadata);
+  }
 
   return metadata?.status || WHATSAPP_DELIVERY_STATUS.NO;
+}
+
+export function getPickupWhatsAppDeliveryStatus(bill) {
+  return getWhatsAppDeliveryStatus(bill, { field: "pickup_whatsapp_metadata" });
+}
+
+/** Row default (`delivery_requested: false`, status `no`) is not a pickup attempt. */
+export function isOrderMarkedReadyForPickup(bill) {
+  return Boolean(bill?.ready_for_pickup_at);
+}
+
+/** Pickup send-again is shown only while the shelf step is still set on the order. */
+export function canShowPickupWhatsAppResendAction(bill) {
+  return isOrderMarkedReadyForPickup(bill);
+}
+
+export function orderHasPickupWhatsAppAttempt(bill) {
+  const metadata = parseWhatsAppMetadata(bill?.pickup_whatsapp_metadata);
+  if (!metadata) {
+    return false;
+  }
+  if (metadata.delivery_requested) {
+    return true;
+  }
+  const status = metadata.status || WHATSAPP_DELIVERY_STATUS.NO;
+  return status !== WHATSAPP_DELIVERY_STATUS.NO;
 }
 
 export function getProcessingStartedAt(metadata) {
@@ -129,7 +158,8 @@ export function billHasProcessingWhatsAppDelivery(bills) {
     Array.isArray(bills) &&
     bills.some(
       (bill) =>
-        getWhatsAppDeliveryStatus(bill) === WHATSAPP_DELIVERY_STATUS.PROCESSING
+        getWhatsAppDeliveryStatus(bill) === WHATSAPP_DELIVERY_STATUS.PROCESSING ||
+        getPickupWhatsAppDeliveryStatus(bill) === WHATSAPP_DELIVERY_STATUS.PROCESSING
     )
   );
 }
@@ -182,12 +212,51 @@ export const EDIT_BLOCKING_WHATSAPP_DELIVERY_STATUSES = [
 ];
 
 export function isBillLockedForEditing(statusOrBill) {
-  const status =
-    typeof statusOrBill === "string"
-      ? statusOrBill
-      : getWhatsAppDeliveryStatus(statusOrBill);
+  if (typeof statusOrBill === "string") {
+    return EDIT_BLOCKING_WHATSAPP_DELIVERY_STATUSES.includes(statusOrBill);
+  }
 
-  return EDIT_BLOCKING_WHATSAPP_DELIVERY_STATUSES.includes(status);
+  if (statusOrBill && typeof statusOrBill === "object") {
+    return (
+      EDIT_BLOCKING_WHATSAPP_DELIVERY_STATUSES.includes(
+        getWhatsAppDeliveryStatus(statusOrBill)
+      ) ||
+      EDIT_BLOCKING_WHATSAPP_DELIVERY_STATUSES.includes(
+        getPickupWhatsAppDeliveryStatus(statusOrBill)
+      )
+    );
+  }
+
+  return EDIT_BLOCKING_WHATSAPP_DELIVERY_STATUSES.includes(statusOrBill);
+}
+
+/** Which delivery column is holding the edit lock, for force-cancel affordances. */
+export function getEditLockWhatsAppMetadataField(bill) {
+  if (!bill || typeof bill !== "object") {
+    return null;
+  }
+
+  if (getWhatsAppDeliveryStatus(bill) === WHATSAPP_DELIVERY_STATUS.PROCESSING) {
+    return "whatsapp_metadata";
+  }
+
+  if (getPickupWhatsAppDeliveryStatus(bill) === WHATSAPP_DELIVERY_STATUS.PROCESSING) {
+    return "pickup_whatsapp_metadata";
+  }
+
+  return null;
+}
+
+export function getWhatsAppDeliveryStatusForField(bill, metadataField = "whatsapp_metadata") {
+  return getWhatsAppDeliveryStatus(bill, { field: metadataField });
+}
+
+export function canResendWhatsAppDeliveryForField(bill, metadataField = "whatsapp_metadata") {
+  return canResendWhatsAppDelivery(getWhatsAppDeliveryStatusForField(bill, metadataField));
+}
+
+export function canCancelWhatsAppDeliveryForField(bill, metadataField = "whatsapp_metadata") {
+  return canCancelWhatsAppDelivery(getWhatsAppDeliveryStatusForField(bill, metadataField));
 }
 
 export const EDIT_LOCK_REASON =
@@ -203,10 +272,16 @@ export function getResendActionLabel(statusOrBill) {
 }
 
 export function shouldPollWhatsAppDeliveryStatus(statusOrBill) {
-  const status =
-    typeof statusOrBill === "string"
-      ? statusOrBill
-      : getWhatsAppDeliveryStatus(statusOrBill);
+  if (typeof statusOrBill === "string") {
+    return statusOrBill === WHATSAPP_DELIVERY_STATUS.PROCESSING;
+  }
 
-  return status === WHATSAPP_DELIVERY_STATUS.PROCESSING;
+  if (statusOrBill && typeof statusOrBill === "object") {
+    return (
+      getWhatsAppDeliveryStatus(statusOrBill) === WHATSAPP_DELIVERY_STATUS.PROCESSING ||
+      getPickupWhatsAppDeliveryStatus(statusOrBill) === WHATSAPP_DELIVERY_STATUS.PROCESSING
+    );
+  }
+
+  return getWhatsAppDeliveryStatus(statusOrBill) === WHATSAPP_DELIVERY_STATUS.PROCESSING;
 }

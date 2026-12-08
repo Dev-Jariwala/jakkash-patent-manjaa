@@ -17,6 +17,7 @@ import {
   parseWhatsAppMetadata,
   PROCESSING_STALL_SECONDS,
   billHasProcessingWhatsAppDelivery,
+  canShowPickupWhatsAppResendAction,
   shouldPollWhatsAppDeliveryStatus,
   WHATSAPP_DELIVERY_STATUS,
 } from "@/lib/whatsappDelivery";
@@ -112,6 +113,22 @@ describe("status labels", () => {
   });
 });
 
+describe("pickup send-again visibility", () => {
+  it("shows the pickup send button only while the order is still ready for pickup", () => {
+    const ready = {
+      ready_for_pickup_at: "2026-01-01T00:00:00.000Z",
+      pickup_whatsapp_metadata: { status: WHATSAPP_DELIVERY_STATUS.SUCCESS },
+    };
+    const cleared = {
+      ready_for_pickup_at: null,
+      pickup_whatsapp_metadata: { status: WHATSAPP_DELIVERY_STATUS.SUCCESS, delivery_requested: true },
+    };
+
+    expect(canShowPickupWhatsAppResendAction(ready)).toBe(true);
+    expect(canShowPickupWhatsAppResendAction(cleared)).toBe(false);
+  });
+});
+
 describe("action affordances", () => {
   it("offers resend from every settled status but not while sending", () => {
     for (const status of SETTLED_STATUSES) {
@@ -141,6 +158,25 @@ describe("action affordances", () => {
     expect(canResendWhatsAppDelivery(bill)).toBe(false);
     expect(isBillLockedForEditing(bill)).toBe(true);
   });
+
+  it("locks editing when either create-time or Pickup delivery is processing", () => {
+    const createTimeProcessing = {
+      whatsapp_metadata: { status: WHATSAPP_DELIVERY_STATUS.PROCESSING },
+      pickup_whatsapp_metadata: { status: WHATSAPP_DELIVERY_STATUS.SUCCESS },
+    };
+    const pickupProcessing = {
+      whatsapp_metadata: { status: WHATSAPP_DELIVERY_STATUS.SUCCESS },
+      pickup_whatsapp_metadata: { status: WHATSAPP_DELIVERY_STATUS.PROCESSING },
+    };
+    const bothSettled = {
+      whatsapp_metadata: { status: WHATSAPP_DELIVERY_STATUS.SUCCESS },
+      pickup_whatsapp_metadata: { status: WHATSAPP_DELIVERY_STATUS.FAILED },
+    };
+
+    expect(isBillLockedForEditing(createTimeProcessing)).toBe(true);
+    expect(isBillLockedForEditing(pickupProcessing)).toBe(true);
+    expect(isBillLockedForEditing(bothSettled)).toBe(false);
+  });
 });
 
 describe("polling", () => {
@@ -160,6 +196,15 @@ describe("polling", () => {
     expect(billHasProcessingWhatsAppDelivery(bills)).toBe(true);
     expect(billHasProcessingWhatsAppDelivery([bills[0]])).toBe(false);
     expect(billHasProcessingWhatsAppDelivery(undefined)).toBe(false);
+  });
+
+  it("polls the order form while Pickup delivery is processing", () => {
+    const bill = {
+      whatsapp_metadata: { status: WHATSAPP_DELIVERY_STATUS.SUCCESS },
+      pickup_whatsapp_metadata: { status: WHATSAPP_DELIVERY_STATUS.PROCESSING },
+    };
+
+    expect(shouldPollWhatsAppDeliveryStatus(bill)).toBe(true);
   });
 
   it("uses the configured interval", () => {

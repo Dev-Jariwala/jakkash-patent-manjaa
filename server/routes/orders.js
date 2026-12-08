@@ -14,7 +14,11 @@ router.get('/:collection_id/orders/wholesale-orders/csv-report', ordersControlle
 router.get('/:collection_id/orders/wholesale-orders/pdf-report/:mobile', ordersControllers.getWholeSaleOrdersByMobile);
 router.put('/:collection_id/orders/:order_id', ordersValidators.validateUpdateOrderById, ordersControllers.updateOrderById);
 router.patch('/:collection_id/orders/:order_id/delivered', ordersValidators.validateUpdateOrderDeliveryStatus, ordersControllers.updateOrderDeliveryStatus);
+router.patch('/:collection_id/orders/:order_id/ready-for-pickup', ordersValidators.validateMarkOrderReadyForPickup, ordersControllers.markOrderReadyForPickupHandler);
+router.delete('/:collection_id/orders/:order_id/ready-for-pickup', ordersValidators.validateMarkOrderReadyForPickup, ordersControllers.clearOrderReadyForPickupHandler);
 router.patch('/:collection_id/orders/:order_id/payment', ordersValidators.validateUpdateOrderPaymentStatus, ordersControllers.updateOrderPaymentStatus);
 router.post('/:collection_id/orders/:order_id/whatsapp/resend', ordersValidators.validateResendOrderWhatsAppDelivery, ordersControllers.resendOrderWhatsAppDelivery);
 router.post('/:collection_id/orders/:order_id/whatsapp/cancel', ordersValidators.validateForceCancelOrderWhatsAppDelivery, ordersControllers.forceCancelOrderWhatsAppDelivery);
+router.post('/:collection_id/orders/:order_id/pickup-whatsapp/resend', ordersValidators.validateResendOrderWhatsAppDelivery, ordersControllers.resendPickupWhatsAppDelivery);
+router.post('/:collection_id/orders/:order_id/pickup-whatsapp/cancel', ordersValidators.validateForceCancelOrderWhatsAppDelivery, ordersControllers.forceCancelPickupWhatsAppDelivery);
 export default router;

@@ -48,6 +48,22 @@ export const updateOrderById = async ({ collection_id, order_id, data }) => {
     return response;
 }
 
+export const markOrderReadyForPickup = async ({ collection_id, order_id }) => {
+    const response = await axios({
+        method: "PATCH",
+        url: `${import.meta.env.VITE_BACKEND_URL}collections/${collection_id}/orders/${order_id}/ready-for-pickup`,
+    });
+    return response;
+}
+
+export const clearOrderReadyForPickup = async ({ collection_id, order_id }) => {
+    const response = await axios({
+        method: "DELETE",
+        url: `${import.meta.env.VITE_BACKEND_URL}collections/${collection_id}/orders/${order_id}/ready-for-pickup`,
+    });
+    return response;
+}
+
 export const updateOrderDeliveryStatus = async ({ collection_id, order_id, data }) => {
     const response = await axios({
         method: "PATCH",
@@ -78,6 +94,22 @@ export const forceCancelOrderWhatsAppDelivery = async ({ collection_id, order_id
     const response = await axios({
         method: "POST",
         url: `${import.meta.env.VITE_BACKEND_URL}collections/${collection_id}/orders/${order_id}/whatsapp/cancel`,
+    });
+    return response;
+}
+
+export const resendPickupWhatsAppDelivery = async ({ collection_id, order_id }) => {
+    const response = await axios({
+        method: "POST",
+        url: `${import.meta.env.VITE_BACKEND_URL}collections/${collection_id}/orders/${order_id}/pickup-whatsapp/resend`,
+    });
+    return response;
+}
+
+export const forceCancelPickupWhatsAppDelivery = async ({ collection_id, order_id }) => {
+    const response = await axios({
+        method: "POST",
+        url: `${import.meta.env.VITE_BACKEND_URL}collections/${collection_id}/orders/${order_id}/pickup-whatsapp/cancel`,
     });
     return response;
 }

@@ -16,8 +16,14 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import { forceCancelOrderWhatsAppDelivery } from "@/services/orders";
-import { canCancelWhatsAppDelivery, getWhatsAppDeliveryStatus } from "@/lib/whatsappDelivery";
+import {
+  forceCancelOrderWhatsAppDelivery,
+  forceCancelPickupWhatsAppDelivery,
+} from "@/services/orders";
+import {
+  canCancelWhatsAppDeliveryForField,
+  getWhatsAppDeliveryStatusForField,
+} from "@/lib/whatsappDelivery";
 import { BILL_NUMBER_LABEL } from "@jakkash/bill-pdf";
 
 const CANCEL_LABEL = "Force cancel delivery";
@@ -31,16 +37,25 @@ const CANCEL_LABEL = "Force cancel delivery";
  * (ADR 0006), which the confirmation copy states plainly rather than promising
  * an instant abort. The backend re-checks eligibility.
  */
-const WhatsAppCancelAction = ({ bill, collectionId, variant = "icon", className }) => {
+const WhatsAppCancelAction = ({
+  bill,
+  collectionId,
+  variant = "icon",
+  className,
+  metadataField = "whatsapp_metadata",
+  cancelFn = forceCancelOrderWhatsAppDelivery,
+  canceledSuccessFallback = "WhatsApp order delivery canceled",
+}) => {
   const queryClient = useQueryClient();
   const [isConfirmOpen, setIsConfirmOpen] = useState(false);
 
-  const status = getWhatsAppDeliveryStatus(bill);
+  const isPickup = metadataField === "pickup_whatsapp_metadata";
+  const status = getWhatsAppDeliveryStatusForField(bill, metadataField);
 
   const cancelMutation = useMutation({
-    mutationFn: forceCancelOrderWhatsAppDelivery,
+    mutationFn: cancelFn,
     onSuccess: (response) => {
-      toast.success(response?.data?.message || "WhatsApp order delivery canceled");
+      toast.success(response?.data?.message || canceledSuccessFallback);
       setIsConfirmOpen(false);
       queryClient.invalidateQueries({ queryKey: ["orders"] });
       // The edit form reads the order under its own key; refreshing it is what
@@ -60,7 +75,7 @@ const WhatsAppCancelAction = ({ bill, collectionId, variant = "icon", className 
     },
   });
 
-  if (!canCancelWhatsAppDelivery(status)) {
+  if (!canCancelWhatsAppDeliveryForField(bill, metadataField)) {
     return null;
   }
 
@@ -112,13 +127,28 @@ const WhatsAppCancelAction = ({ bill, collectionId, variant = "icon", className 
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Force cancel this WhatsApp delivery?</AlertDialogTitle>
+            <AlertDialogTitle>
+              {isPickup
+                ? "Force cancel this Pickup WhatsApp delivery?"
+                : "Force cancel this WhatsApp delivery?"}
+            </AlertDialogTitle>
             <AlertDialogDescription>
-              {BILL_NUMBER_LABEL} {bill?.order_no} is still being sent to {bill?.mobile}. Canceling
-              marks the delivery as <strong>canceled</strong> and unlocks the order for
-              editing. If the send has already reached WhatsApp it cannot be pulled
-              back, so the client may still receive this copy. You can resend the order
-              afterwards.
+              {isPickup ? (
+                <>
+                  The Pickup message for {BILL_NUMBER_LABEL} {bill?.order_no} is still being sent
+                  to {bill?.mobile}. Canceling marks it as <strong>canceled</strong> and unlocks
+                  the order for editing. If the send has already reached WhatsApp it cannot be
+                  pulled back, so the client may still receive this copy. You can send the Pickup
+                  message again afterwards.
+                </>
+              ) : (
+                <>
+                  {BILL_NUMBER_LABEL} {bill?.order_no} is still being sent to {bill?.mobile}.
+                  Canceling marks the delivery as <strong>canceled</strong> and unlocks the order
+                  for editing. If the send has already reached WhatsApp it cannot be pulled back,
+                  so the client may still receive this copy. You can resend the order afterwards.
+                </>
+              )}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

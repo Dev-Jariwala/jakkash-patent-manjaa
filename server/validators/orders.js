@@ -510,6 +510,35 @@ export const validateResendOrderWhatsAppDelivery = [
   },
 ];
 
+export const validateMarkOrderReadyForPickup = [
+  param("collection_id")
+    .notEmpty()
+    .withMessage("collection_id is required")
+    .custom(async (value, { req }) => {
+      const [collection] = await query(
+        "SELECT * FROM collections WHERE collection_id = $1",
+        [value]
+      );
+      if (!collection) {
+        throw new Error("collection not found");
+      }
+      req.collection = collection;
+      return true;
+    }),
+  param("order_id")
+    .notEmpty()
+    .withMessage("order_id is required")
+    .isUUID()
+    .withMessage("order_id must be a valid UUID"),
+  (req, res, next) => {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) {
+      return res.status(400).json({ errors: errors.array() });
+    }
+    next();
+  },
+];
+
 export const validateForceCancelOrderWhatsAppDelivery = [
   param("collection_id")
     .notEmpty()

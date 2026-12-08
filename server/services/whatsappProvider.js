@@ -54,6 +54,18 @@ export function getWhatsAppProviderConfig() {
   };
 }
 
+export function getWhatsAppPickupTemplateName() {
+  const value = process.env.WHATSAPP_PICKUP_TEMPLATE_NAME;
+  if (value !== undefined && value !== "") {
+    return value;
+  }
+  return null;
+}
+
+export function isWhatsAppPickupTemplateConfigured() {
+  return Boolean(getWhatsAppPickupTemplateName());
+}
+
 /**
  * Non-throwing config probe for startup diagnostics.
  *
@@ -235,8 +247,16 @@ export async function uploadWhatsAppDocumentMedia({ buffer, filename, fetchImpl 
   return { mediaId };
 }
 
-export async function sendWhatsAppBillTemplate({ to, mediaId, filename, bill, fetchImpl }) {
+export async function sendWhatsAppBillTemplate({
+  to,
+  mediaId,
+  filename,
+  bill,
+  fetchImpl,
+  templateName: templateNameOverride,
+}) {
   const config = getWhatsAppProviderConfig();
+  const templateName = templateNameOverride || config.templateName;
   const bodyParameters = buildTemplateBodyParameters(bill);
 
   const response = await callGraphApi(
@@ -252,7 +272,7 @@ export async function sendWhatsAppBillTemplate({ to, mediaId, filename, bill, fe
         to,
         type: "template",
         template: {
-          name: config.templateName,
+          name: templateName,
           language: { code: config.templateLanguage },
           components: [
             {
@@ -300,6 +320,29 @@ export async function sendBillDocumentOnWhatsApp({ pdfBuffer, filename, bill, fe
     fetchImpl,
   });
   return sendWhatsAppBillTemplate({ to, mediaId, filename, bill, fetchImpl });
+}
+
+export async function sendPickupBillDocumentOnWhatsApp({ pdfBuffer, filename, bill, fetchImpl }) {
+  const pickupTemplateName = getWhatsAppPickupTemplateName();
+  if (!pickupTemplateName) {
+    throw new WhatsAppConfigError("Missing required environment variable: WHATSAPP_PICKUP_TEMPLATE_NAME");
+  }
+
+  const config = getWhatsAppProviderConfig();
+  const to = normalizeWhatsAppRecipient(bill?.mobile, { countryCode: config.countryCode });
+  const { mediaId } = await uploadWhatsAppDocumentMedia({
+    buffer: pdfBuffer,
+    filename,
+    fetchImpl,
+  });
+  return sendWhatsAppBillTemplate({
+    to,
+    mediaId,
+    filename,
+    bill,
+    fetchImpl,
+    templateName: pickupTemplateName,
+  });
 }
 
 export function normalizeDeliveryError(error) {
