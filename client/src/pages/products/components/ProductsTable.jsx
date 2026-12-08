@@ -15,7 +15,6 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import ProductBarcodePrintDialog from "./ProductBarcodePrintDialog";
 import { Chip } from "@/components/ui/chip";
 import { useDebounce, useLocalStorage } from "@uidotdev/usehooks";
 import { getProductsByCollectionId } from "@/services/products";
@@ -128,7 +127,7 @@ function ProductRowActionTooltip({ label, children }) {
   );
 }
 
-const ProductsTable = () => {
+const ProductsTable = ({ onPrintBarcode }) => {
   const [activeCollection] = useLocalStorage("activeCollection", null);
   const [paginationByCollection, setPaginationByCollection] = useLocalStorage(
     "productsListPagination",
@@ -164,7 +163,6 @@ const ProductsTable = () => {
   const [columnVisibility, setColumnVisibility] = useState({});
   const [columnOrder, setColumnOrder] = useState([]);
   const [search, setSearch] = useState("");
-  const [stickerProduct, setStickerProduct] = useState(null);
   const debouncedSearch = useDebounce(search, 300);
   const [status, setStatus] = useState("active");
 
@@ -327,7 +325,7 @@ const ProductsTable = () => {
                               <ProductRowActionTooltip label="Print barcode">
                                 <button
                                   type="button"
-                                  onClick={() => setStickerProduct(row.original)}
+                                  onClick={() => onPrintBarcode?.(row.original)}
                                   className="hover:bg-accent rounded-full size-8 flex items-center justify-center"
                                   aria-label="Print barcode"
                                 >
@@ -406,10 +404,6 @@ const ProductsTable = () => {
           </div>
         </TooltipProvider>
       }
-      <ProductBarcodePrintDialog
-        product={stickerProduct}
-        onClose={() => setStickerProduct(null)}
-      />
     </>
   );
 };

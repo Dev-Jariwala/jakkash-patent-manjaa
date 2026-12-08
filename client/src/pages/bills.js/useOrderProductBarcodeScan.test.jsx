@@ -1,12 +1,18 @@
-import { screen, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 import BillsForm from "./components/BillsForm";
 import BillScanner from "@/components/sidebar/components/BillScanner";
+import { EMPTY_LINES_BARCODE } from "@/lib/emptyLinesBarcode";
+import { EDIT_LOCK_REASON } from "@/lib/whatsappDelivery";
 import { renderWithProviders } from "@/test/renderWithProviders";
 
 const {
   getProductsByCollectionId,
   getNextOrderNo,
+  getOrderById,
   getWhatsAppServiceSetting,
   toastError,
   toastSuccess,
@@ -14,6 +20,7 @@ const {
 } = vi.hoisted(() => ({
   getProductsByCollectionId: vi.fn(),
   getNextOrderNo: vi.fn(),
+  getOrderById: vi.fn(),
   getWhatsAppServiceSetting: vi.fn(),
   toastError: vi.fn(),
   toastSuccess: vi.fn(),
@@ -26,8 +33,10 @@ vi.mock("@/services/products", () => ({
 
 vi.mock("@/services/orders", () => ({
   createOrder: vi.fn(),
-  getOrderById: vi.fn(),
+  getOrderById,
   getNextOrderNo,
+  forceCancelOrderWhatsAppDelivery: vi.fn(),
+  forceCancelPickupWhatsAppDelivery: vi.fn(),
   markOrderReadyForPickup: vi.fn(),
   updateOrderById: vi.fn(),
   updateOrderDeliveryStatus: vi.fn(),
@@ -81,6 +90,7 @@ beforeEach(() => {
     unobserve() {}
     disconnect() {}
   };
+  HTMLElement.prototype.scrollIntoView = vi.fn();
   localStorage.setItem("activeCollection", JSON.stringify("col-1"));
   getProductsByCollectionId.mockResolvedValue({
     data: {
@@ -206,5 +216,103 @@ describe("BillsForm barcode scanning", () => {
     expect(toastError).toHaveBeenCalledWith(
       "Barcode scanning is only available on retail or wholesale orders."
     );
+  });
+
+  it("empties quantities and money when scanning the empty lines barcode", async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<BillsForm />, { route: "/orders/new?order_type=retail" });
+
+    await waitFor(() => {
+      expect(screen.getByText(/Scan a sticker/i)).toBeInTheDocument();
+    });
+
+    fireEvent.change(document.querySelector('input[name="mobile"]'), {
+      target: { value: "9876543210" },
+    });
+    fireEvent.change(document.querySelector('input[name="name"]'), {
+      target: { value: "Test Client" },
+    });
+    fireEvent.change(document.querySelector('input[name="address"]'), {
+      target: { value: "Test address" },
+    });
+    fireEvent.change(document.querySelector('textarea[name="notes"]'), {
+      target: { value: "Keep this note" },
+    });
+
+    fireBarcodeScan("AB12CD34");
+
+    await waitFor(() => {
+      expect(document.querySelector('input[name="products.0.quantity"]')).toHaveValue("1");
+    });
+
+    fireEvent.change(document.querySelector('input[name="discount"]'), { target: { value: "10" } });
+
+    await new Promise((resolve) => setTimeout(resolve, 450));
+    fireBarcodeScan(EMPTY_LINES_BARCODE);
+
+    await waitFor(() => {
+      expect(toastSuccess).toHaveBeenCalledWith("Order lines emptied.");
+    });
+
+    await user.click(screen.getByRole("tab", { name: /All products/i }));
+
+    expect(document.querySelector('input[name="products.0.quantity"]')).toHaveValue("0");
+    expect(document.querySelector('input[name="sub_total"]')).toHaveValue("0");
+    expect(document.querySelector('input[name="discount"]')).toHaveValue("0");
+    expect(document.querySelector('input[name="advance"]')).toHaveValue("0");
+    expect(document.querySelector('input[name="total_due"]')).toHaveValue("0");
+    expect(document.querySelector('input[name="total_firki"]')).toHaveValue("0");
+    expect(document.querySelector('input[name="mobile"]')).toHaveValue("9876543210");
+    expect(document.querySelector('input[name="name"]')).toHaveValue("Test Client");
+    expect(document.querySelector('textarea[name="notes"]')).toHaveValue("Keep this note");
+  });
+
+  it("does not empty lines when the order is edit-locked", async () => {
+    const orderId = "11111111-1111-4111-8111-111111111111";
+    getOrderById.mockResolvedValue({
+      data: {
+        order: {
+          order_id: orderId,
+          order_no: 42,
+          order_type: "retail",
+          mobile: "9876543210",
+          name: "Locked Client",
+          address: "Addr",
+          order_date: "2025-06-01T00:00:00.000Z",
+          delivery_date: "2025-06-02T00:00:00.000Z",
+          notes: "",
+          total_firki: 2,
+          sub_total: 1000,
+          discount: 0,
+          advance: 0,
+          total_due: 1000,
+          whatsapp_metadata: { status: "processing" },
+        },
+        orderItems: [{ product_id: "prod-1", quantity: 2, price: 500, total: 1000 }],
+      },
+    });
+
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false, gcTime: 0 } },
+    });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={[`/orders/update/${orderId}?order_type=retail`]}>
+          <Routes>
+            <Route path="/orders/update/:order_id" element={<BillsForm />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText(/Editing is locked/i)).toBeInTheDocument();
+    });
+
+    fireBarcodeScan(EMPTY_LINES_BARCODE);
+
+    expect(toastError).toHaveBeenCalledWith(EDIT_LOCK_REASON);
+    expect(document.querySelector('input[name="sub_total"]')).toHaveValue("1000");
+    expect(toastSuccess).not.toHaveBeenCalledWith("Order lines emptied.");
   });
 });

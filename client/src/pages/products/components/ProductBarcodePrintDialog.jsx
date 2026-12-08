@@ -307,6 +307,13 @@ const ProductBarcodePrintDialog = ({ product, onClose }) => {
       <DialogContent ref={setDialogContainer} className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Print barcode</DialogTitle>
+          {product?.barcode ? (
+            <p className="text-sm text-muted-foreground">
+              <span className="font-medium text-foreground">{product.product_name}</span>
+              {" · "}
+              <span className="font-mono tracking-wide">{product.barcode}</span>
+            </p>
+          ) : null}
         </DialogHeader>
         <div className="space-y-4">
           <div className="space-y-2">

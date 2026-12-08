@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { toast } from "react-toastify";
 
+import { isEmptyLinesBarcode } from "@/lib/emptyLinesBarcode";
 import { EDIT_LOCK_REASON } from "@/lib/whatsappDelivery";
 
 const PRODUCT_BARCODE_PATTERN = /^[0-9A-HJ-KMNP-TV-Z]{8}$/;
@@ -268,6 +269,31 @@ function applyScannedQuantity(form, orderBeforeScan, index) {
     form.trigger(["sub_total", "total_due", "discount", "advance"]);
 }
 
+function applyEmptyLinesScan(form, orderBeforeScan, focusTarget) {
+    const products = orderBeforeScan.products.map((item) => ({
+        ...item,
+        quantity: 0,
+        total: 0,
+    }));
+    writeOrderFields(form, {
+        ...orderBeforeScan,
+        products,
+        total_firki: 0,
+        sub_total: 0,
+        discount: 0,
+        advance: 0,
+        total_due: 0,
+    });
+    products.forEach((_, index) => {
+        form.setValue(`products.${index}.quantity`, 0, { shouldDirty: true, shouldValidate: true });
+        form.setValue(`products.${index}.total`, 0);
+    });
+    form.clearErrors();
+    form.trigger(["sub_total", "total_due", "discount", "advance", "total_firki"]);
+    syncFocusedOrderField(form, focusTarget);
+    toast.success("Order lines emptied.");
+}
+
 export function useOrderProductBarcodeScan({
     enabled,
     orderFormReady = enabled,
@@ -358,44 +384,65 @@ export function useOrderProductBarcodeScan({
             flushTimer = window.setTimeout(flushHeldKeys, RESET_GAP_MS);
         };
 
-        const handleProductBarcode = (code, focusTarget) => {
+        const scanMayProceed = (orderBeforeScan, focusTarget, orderForm) => {
             const {
                 catalog: currentCatalog,
                 hasActiveCollection: collectionSelected,
                 addStockOpen: stockOpen,
                 isEditLocked: locked,
-                form: orderForm,
             } = stateRef.current;
-            const orderBeforeScan = buffer.orderBeforeScan;
+
             if (!orderBeforeScan) {
-                debugScanLog("lookup", { scannedValue: code, result: "no-order-snapshot" });
+                debugScanLog("lookup", { result: "no-order-snapshot" });
                 return false;
             }
 
             if (stockOpen) {
                 restoreOrderForm(orderForm, orderBeforeScan, focusTarget);
-                debugScanLog("lookup", { scannedValue: code, result: "ignored-add-stock-open" });
+                debugScanLog("lookup", { result: "ignored-add-stock-open" });
                 return false;
             }
 
             if (locked) {
                 restoreOrderForm(orderForm, orderBeforeScan, focusTarget);
                 toast.error(EDIT_LOCK_REASON);
-                debugScanLog("lookup", { scannedValue: code, result: "blocked-edit-locked" });
+                debugScanLog("lookup", { result: "blocked-edit-locked" });
                 return false;
             }
 
             if (!collectionSelected) {
                 restoreOrderForm(orderForm, orderBeforeScan, focusTarget);
                 toast.error("Select a collection before scanning products.");
-                debugScanLog("lookup", { scannedValue: code, result: "no-active-collection" });
+                debugScanLog("lookup", { result: "no-active-collection" });
                 return false;
             }
 
             if (!Array.isArray(currentCatalog) || currentCatalog.length === 0) {
                 restoreOrderForm(orderForm, orderBeforeScan, focusTarget);
                 toast.error("No products are available in the selected collection.");
-                debugScanLog("lookup", { scannedValue: code, result: "empty-catalog" });
+                debugScanLog("lookup", { result: "empty-catalog" });
+                return false;
+            }
+
+            return true;
+        };
+
+        const handleEmptyLinesBarcode = (code, focusTarget) => {
+            const { form: orderForm } = stateRef.current;
+            const orderBeforeScan = buffer.orderBeforeScan;
+            if (!scanMayProceed(orderBeforeScan, focusTarget, orderForm)) {
+                return false;
+            }
+
+            applyEmptyLinesScan(orderForm, orderBeforeScan, focusTarget);
+            debugScanLog("lookup", { scannedValue: code, result: "empty-lines" });
+            return true;
+        };
+
+        const handleProductBarcode = (code, focusTarget) => {
+            const { catalog: currentCatalog, form: orderForm } = stateRef.current;
+            const orderBeforeScan = buffer.orderBeforeScan;
+            if (!scanMayProceed(orderBeforeScan, focusTarget, orderForm)) {
                 return false;
             }
 
@@ -453,7 +500,7 @@ export function useOrderProductBarcodeScan({
                         fastEnough &&
                         scannedValue.length >= MIN_GUN_BURST_LENGTH &&
                         !ORDER_QR_REGEX.test(scannedValue) &&
-                        (isProductBarcode(scannedValue) || scannedValue.length >= 6)
+                        (isEmptyLinesBarcode(scannedValue) || isProductBarcode(scannedValue) || scannedValue.length >= 6)
                     ) {
                         notifyNotReady(currentState);
                     }
@@ -516,7 +563,9 @@ export function useOrderProductBarcodeScan({
                 let addedQuantity = false;
 
                 if (!ORDER_QR_REGEX.test(scannedValue)) {
-                    if (isProductBarcode(scannedValue)) {
+                    if (isEmptyLinesBarcode(scannedValue)) {
+                        addedQuantity = handleEmptyLinesBarcode(scannedValue, buffer.target);
+                    } else if (isProductBarcode(scannedValue)) {
                         addedQuantity = handleProductBarcode(scannedValue, buffer.target);
                     } else {
                         const { form: orderForm } = stateRef.current;

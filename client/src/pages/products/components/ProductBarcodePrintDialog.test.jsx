@@ -56,6 +56,8 @@ describe("ProductBarcodePrintDialog", () => {
     const user = userEvent.setup();
     renderWithProviders(<ProductBarcodePrintDialog product={sampleProduct} onClose={vi.fn()} />);
 
+    expect(screen.getByText("ONLY FIRKI 5000")).toBeInTheDocument();
+    expect(screen.getByText("AB12CD34")).toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: /printer profile/i })).toHaveTextContent(
       /80 mm receipt roll/i
     );

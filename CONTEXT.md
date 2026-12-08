@@ -40,6 +40,10 @@ _Avoid_: Bill line, storing rates on the product, a required tax code
 The one scannable code on a physical Product. Every sticker for that Product carries the same code. Labour has none.
 _Avoid_: the product name, the product id, a code per piece, an EAN-13
 
+**Empty lines barcode**:
+One static shop barcode, not tied to a Product. Scanning it on an open Order zeros every line quantity plus discount and advance, without changing the Client or notes and without saving.
+_Avoid_: clear barcode, reset barcode, a Product barcode
+
 **Product sticker**:
 The adhesive physical tag printed for a Product, carrying its Product barcode and product name. Labour has none.
 _Avoid_: barcode label, receipt slip, order QR code
