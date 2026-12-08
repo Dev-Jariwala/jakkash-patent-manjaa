@@ -8,8 +8,9 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { Button } from "@/components/ui/button";
 import FormatePrice from "@/helper/FormatPrice";
 import { cn } from "@/lib/utils";
-import { getOrderById, updateOrderDeliveryStatus, updateOrderPaymentStatus } from "@/services/orders";
+import { getMarkDeliveredConfirmation, MARK_READY_FOR_PICKUP_CONFIRMATION } from "@/lib/orderPickupConfirmations";
 import { EDIT_LOCK_REASON, isBillLockedForEditing } from "@/lib/whatsappDelivery";
+import { getOrderById, markOrderReadyForPickup, updateOrderDeliveryStatus, updateOrderPaymentStatus } from "@/services/orders";
 import { BILL_NUMBER_LABEL } from "@jakkash/bill-pdf";
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -77,6 +78,8 @@ const BillScanner = () => {
     const [manualValue, setManualValue] = useState("");
     const [scannerState, setScannerState] = useState("ready");
     const [modalData, setModalData] = useState({ open: false, bill: null });
+    const [deliverConfirmOpen, setDeliverConfirmOpen] = useState(false);
+    const [markReadyConfirmOpen, setMarkReadyConfirmOpen] = useState(false);
     const scanBufferRef = useRef({ value: "", startedAt: 0, lastKeyAt: 0, target: null });
 
     const resetScanBuffer = () => {
@@ -139,6 +142,7 @@ const BillScanner = () => {
                 bill: updatedOrder,
             }));
 
+            setDeliverConfirmOpen(false);
             toast.success(response.data?.message || "Order marked as delivered successfully");
             queryClient.invalidateQueries({ queryKey: ["orders", activeCollection] });
             setScannerState("ready");
@@ -146,6 +150,30 @@ const BillScanner = () => {
         onError: (error) => {
             const message = error?.response?.data?.message || "Unable to mark order as delivered";
             toast.error(message);
+            setDeliverConfirmOpen(false);
+            setScannerState("error");
+        },
+    });
+
+    const markBillReadyForPickupMutation = useMutation({
+        mutationFn: ({ collection_id, order_id }) => markOrderReadyForPickup({ collection_id, order_id }),
+        onSuccess: (response) => {
+            const updatedOrder = response.data?.order || null;
+
+            setModalData((current) => ({
+                ...current,
+                bill: updatedOrder ?? current.bill,
+            }));
+
+            setMarkReadyConfirmOpen(false);
+            toast.success(response.data?.message || "Order marked ready for pickup");
+            queryClient.invalidateQueries({ queryKey: ["orders", activeCollection] });
+            setScannerState("ready");
+        },
+        onError: (error) => {
+            const message = error?.response?.data?.message || "Unable to mark order ready for pickup";
+            toast.error(message);
+            setMarkReadyConfirmOpen(false);
             setScannerState("error");
         },
     });
@@ -191,7 +219,12 @@ const BillScanner = () => {
                 return;
             }
 
-            if (lookupBillMutation.isPending || markBillAsPaidMutation.isPending || markBillAsDeliveredMutation.isPending) {
+            if (
+                lookupBillMutation.isPending
+                || markBillAsPaidMutation.isPending
+                || markBillAsDeliveredMutation.isPending
+                || markBillReadyForPickupMutation.isPending
+            ) {
                 return;
             }
 
@@ -258,13 +291,26 @@ const BillScanner = () => {
         return () => {
             window.removeEventListener("keydown", handleKeyDown, true);
         };
-    }, [handleLookup, lookupBillMutation.isPending, markBillAsPaidMutation.isPending, markBillAsDeliveredMutation.isPending]);
+    }, [
+        handleLookup,
+        lookupBillMutation.isPending,
+        markBillAsPaidMutation.isPending,
+        markBillAsDeliveredMutation.isPending,
+        markBillReadyForPickupMutation.isPending,
+    ]);
 
     const scannedBill = modalData.bill;
     const isBillPaid = Number(scannedBill?.total_due || 0) <= 0;
     const isBillDelivered = Boolean(scannedBill?.delivered_at);
+    const isBillReadyForPickup = Boolean(scannedBill?.ready_for_pickup_at);
+    const canMarkReadyForPickup = Boolean(scannedBill) && !isBillDelivered && !isBillReadyForPickup;
     const dialogCopy = getBillDialogCopy({ isBillPaid, isBillDelivered });
-    const isUpdatingStatus = markBillAsPaidMutation.isPending || markBillAsDeliveredMutation.isPending;
+    const deliverConfirmCopy = getMarkDeliveredConfirmation({
+        readyForPickupAt: scannedBill?.ready_for_pickup_at,
+    });
+    const isUpdatingStatus = markBillAsPaidMutation.isPending
+        || markBillAsDeliveredMutation.isPending
+        || markBillReadyForPickupMutation.isPending;
     // Both actions rewrite advance/total_due, which are printed on the order PDF,
     // so a delivery in flight locks them exactly like a normal edit (ADR 0005).
     const isBillLocked = isBillLockedForEditing(scannedBill);
@@ -272,6 +318,54 @@ const BillScanner = () => {
 
     return (
         <>
+            <AlertDialog open={deliverConfirmOpen} onOpenChange={setDeliverConfirmOpen}>
+                <AlertDialogContent>
+                    <AlertDialogHeader>
+                        <AlertDialogTitle>{deliverConfirmCopy.title}</AlertDialogTitle>
+                        <AlertDialogDescription>{deliverConfirmCopy.description}</AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                        <AlertDialogCancel>Cancel</AlertDialogCancel>
+                        <AlertDialogAction
+                            onClick={(event) => {
+                                event.preventDefault();
+                                markBillAsDeliveredMutation.mutate({
+                                    collection_id: activeCollection,
+                                    order_id: scannedBill.order_id,
+                                });
+                            }}
+                            disabled={markBillAsDeliveredMutation.isPending}
+                        >
+                            {markBillAsDeliveredMutation.isPending ? "Updating..." : "Continue"}
+                        </AlertDialogAction>
+                    </AlertDialogFooter>
+                </AlertDialogContent>
+            </AlertDialog>
+            <AlertDialog open={markReadyConfirmOpen} onOpenChange={setMarkReadyConfirmOpen}>
+                <AlertDialogContent>
+                    <AlertDialogHeader>
+                        <AlertDialogTitle>{MARK_READY_FOR_PICKUP_CONFIRMATION.title}</AlertDialogTitle>
+                        <AlertDialogDescription>
+                            {MARK_READY_FOR_PICKUP_CONFIRMATION.description}
+                        </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                        <AlertDialogCancel>Cancel</AlertDialogCancel>
+                        <AlertDialogAction
+                            onClick={(event) => {
+                                event.preventDefault();
+                                markBillReadyForPickupMutation.mutate({
+                                    collection_id: activeCollection,
+                                    order_id: scannedBill.order_id,
+                                });
+                            }}
+                            disabled={markBillReadyForPickupMutation.isPending}
+                        >
+                            {markBillReadyForPickupMutation.isPending ? "Updating..." : "Continue"}
+                        </AlertDialogAction>
+                    </AlertDialogFooter>
+                </AlertDialogContent>
+            </AlertDialog>
             <AlertDialog
                 open={modalData.open}
                 onOpenChange={(value) => {
@@ -280,7 +374,7 @@ const BillScanner = () => {
                     }
                 }}
             >
-                <AlertDialogContent>
+                <AlertDialogContent className="max-w-xl">
                     <AlertDialogHeader>
                         <AlertDialogTitle>
                             {dialogCopy.title}
@@ -325,8 +419,20 @@ const BillScanner = () => {
                         </p>
                     )}
 
-                    <AlertDialogFooter>
+                    <AlertDialogFooter className="flex flex-row flex-wrap justify-end gap-2 sm:space-x-0">
                         <AlertDialogCancel>Close</AlertDialogCancel>
+                        {canMarkReadyForPickup && (
+                            <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={() => setMarkReadyConfirmOpen(true)}
+                                disabled={isUpdatingStatus || isBillLocked}
+                                title={isBillLocked ? EDIT_LOCK_REASON : undefined}
+                            >
+                                Mark ready for pickup
+                            </Button>
+                        )}
                         {!isBillPaid && (
                             <AlertDialogAction
                                 onClick={(event) => {
@@ -347,14 +453,7 @@ const BillScanner = () => {
                                 type="button"
                                 variant="indigo"
                                 size="sm"
-                                onClick={() => {
-                                    markBillAsDeliveredMutation.mutate({
-                                        collection_id: activeCollection,
-                                        order_id: scannedBill.order_id,
-                                    });
-                                }}
-                                isLoading={markBillAsDeliveredMutation.isPending}
-                                loadingText="Updating..."
+                                onClick={() => setDeliverConfirmOpen(true)}
                                 disabled={isUpdatingStatus || isBillLocked}
                                 title={isBillLocked ? EDIT_LOCK_REASON : undefined}
                             >

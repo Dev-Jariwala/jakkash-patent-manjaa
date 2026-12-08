@@ -26,6 +26,7 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import WhatsAppCancelAction from "@/components/bills/WhatsAppCancelAction";
 import WhatsAppDeliveryStatus from "@/components/bills/WhatsAppDeliveryStatus";
 import WhatsAppResendAction from "@/components/bills/WhatsAppResendAction";
+import { getMarkDeliveredConfirmation, MARK_NOT_DELIVERED_CONFIRMATION, MARK_READY_FOR_PICKUP_CONFIRMATION } from "@/lib/orderPickupConfirmations";
 import { billHasProcessingWhatsAppDelivery, canShowPickupWhatsAppResendAction, EDIT_LOCK_REASON, getPickupWhatsAppDeliveryStatus, getWhatsAppDeliveryPollIntervalMs, isBillLockedForEditing, orderHasPickupWhatsAppAttempt, WHATSAPP_DELIVERY_STATUS } from "@/lib/whatsappDelivery";
 import { BILL_NUMBER_LABEL } from "@jakkash/bill-pdf";
 
@@ -252,7 +253,15 @@ const BillsTable = () => {
                             title={isLocked ? EDIT_LOCK_REASON : undefined}
                             onClick={() => {
                                 if (isLocked) return;
-                                setShowDeliveryAlert({ status: true, data: { order_id: info.row.original.order_id, collection_id: activeCollection, is_delivered: info.getValue() ? false : true } });
+                                setShowDeliveryAlert({
+                                    status: true,
+                                    data: {
+                                        order_id: info.row.original.order_id,
+                                        collection_id: activeCollection,
+                                        is_delivered: info.getValue() ? false : true,
+                                        ready_for_pickup_at: info.row.original.ready_for_pickup_at,
+                                    },
+                                });
                             }}
                         >
                             {deliveredAt}
@@ -510,14 +519,20 @@ const BillsTable = () => {
         }
     }, [ordersDataError, wholesaleBillsError]);
 
+    const deliveryConfirmCopy = showDeliveryAlert.data?.is_delivered
+        ? getMarkDeliveredConfirmation({
+            readyForPickupAt: showDeliveryAlert.data?.ready_for_pickup_at,
+        })
+        : MARK_NOT_DELIVERED_CONFIRMATION;
+
     return (
         <>
             <AlertDialog open={showDeliveryAlert.status} onOpenChange={(value) => !value && setShowDeliveryAlert({ status: false, data: null })}>
                 <AlertDialogContent>
                     <AlertDialogHeader>
-                        <AlertDialogTitle>{showDeliveryAlert.data?.is_delivered ? "Mark this order as delivered?" : "Mark this order as not delivered?"}</AlertDialogTitle>
+                        <AlertDialogTitle>{deliveryConfirmCopy.title}</AlertDialogTitle>
                         <AlertDialogDescription>
-                            {showDeliveryAlert.data?.is_delivered ? "This will mark this order as delivered." : "This will mark this order as not delivered."}
+                            {deliveryConfirmCopy.description}
                         </AlertDialogDescription>
                     </AlertDialogHeader>
                     <AlertDialogFooter>

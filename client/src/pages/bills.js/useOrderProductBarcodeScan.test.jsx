@@ -28,6 +28,7 @@ vi.mock("@/services/orders", () => ({
   createOrder: vi.fn(),
   getOrderById: vi.fn(),
   getNextOrderNo,
+  markOrderReadyForPickup: vi.fn(),
   updateOrderById: vi.fn(),
   updateOrderDeliveryStatus: vi.fn(),
   updateOrderPaymentStatus: vi.fn(),

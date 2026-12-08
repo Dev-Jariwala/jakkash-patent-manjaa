@@ -124,6 +124,18 @@ _Avoid_: Total invoice, amount due
 One PDF of printed Bills for a span of Bills in the active collection.
 _Avoid_: Report, a downloaded file, a zip, Order Delivery
 
+**Delivered**:
+The Order has been handed to the Client, and any balance due has been folded into the advance. It is not a WhatsApp send.
+_Avoid_: Pickup message, WhatsApp Order Delivery
+
+**Ready for pickup**:
+The Order is prepared and waiting at the shop for the Client to collect. It can be skipped. While the Order is not Delivered, the operator can clear it; clearing does not recall a Pickup message already sent. It cannot be cleared after Delivered. It is not Delivered.
+_Avoid_: Delivered, WhatsApp Order Delivery, recalling a Pickup message
+
+**Pickup message**:
+The WhatsApp template `jakkash_order_ready_for_pickup` plus the order PDF, sent when an Order is marked Ready for pickup. It is not WhatsApp Order Delivery. A message already sent cannot be recalled by clearing Ready for pickup.
+_Avoid_: Order Delivery Template, marking Delivered
+
 **Order Delivery**:
 The act of sending an order to a client through an outbound channel after the order has been created.
 _Avoid_: Share, forward, export
