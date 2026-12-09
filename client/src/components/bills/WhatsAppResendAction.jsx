@@ -46,6 +46,7 @@ const WhatsAppResendAction = ({
   resendFn = resendOrderWhatsAppDelivery,
   queuedSuccessMessage = "WhatsApp order delivery queued",
   disabledServiceAction = "resend this order",
+  extraInvalidateQueryKeys = [],
 }) => {
   const isPickup = metadataField === "pickup_whatsapp_metadata";
   const queryClient = useQueryClient();
@@ -67,13 +68,20 @@ const WhatsAppResendAction = ({
   const statusAllowsResend = canResendWhatsAppDeliveryForField(bill, metadataField);
   const label = getResendActionLabel(status);
 
+  const invalidateOrderQueries = () => {
+    queryClient.invalidateQueries({ queryKey: ["orders"] });
+    queryClient.invalidateQueries({ queryKey: ["order"] });
+    for (const queryKey of extraInvalidateQueryKeys) {
+      queryClient.invalidateQueries({ queryKey });
+    }
+  };
+
   const resendMutation = useMutation({
     mutationFn: resendFn,
     onSuccess: () => {
       toast.success(queuedSuccessMessage);
       setDialog(null);
-      queryClient.invalidateQueries({ queryKey: ["orders"] });
-      queryClient.invalidateQueries({ queryKey: ["order"] });
+      invalidateOrderQueries();
     },
     onError: (error) => {
       const response = error?.response?.data;
@@ -87,8 +95,7 @@ const WhatsAppResendAction = ({
 
       setDialog(null);
       toast.error(response?.message || `Failed to queue WhatsApp delivery: ${error.message}`);
-      queryClient.invalidateQueries({ queryKey: ["orders"] });
-      queryClient.invalidateQueries({ queryKey: ["order"] });
+      invalidateOrderQueries();
     },
   });
 

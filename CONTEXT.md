@@ -92,6 +92,14 @@ _Avoid_: Order, invoice, calling it an invoice or an Order
 The three-part number of a Bill, stored as one hyphenated value, unique within the collection it was raised in. On a new Bill the series is chosen, the year is the collection's current bill year, and the serial is generated. Once saved, the number does not change.
 _Avoid_: Invoice number, order number, typing the year or the serial
 
+**Order number**:
+The Order's number, shown as Order No, unique for one order type inside one collection.
+_Avoid_: Bill number, Bill serial, invoice number
+
+**Order report**:
+The PDF list of Orders in one order-number span, for retail or wholesale, in the open collection. It always includes Orders that are not Ready for pickup and not Delivered, and the operator can also include Ready orders that are not Delivered, and Delivered orders. The PDF prints order number, name, and total firki only.
+_Avoid_: Export, Bill number, Client report
+
 **Bill series**:
 The name printed on a Bill, fixed once saved, active or inactive, and a new Bill will offer it only while it is active.
 _Avoid_: shop code, and a label besides the name
@@ -137,12 +145,12 @@ The Order has been handed to the Client, and any balance due has been folded int
 _Avoid_: Pickup message, WhatsApp Order Delivery
 
 **Ready for pickup**:
-The Order is prepared and waiting at the shop for the Client to collect. It can be skipped. While the Order is not Delivered, the operator can clear it; clearing does not recall a Pickup message already sent. It cannot be cleared after Delivered. It is not Delivered.
-_Avoid_: Delivered, WhatsApp Order Delivery, recalling a Pickup message
+The Order is prepared and waiting at the shop for the Client to collect. It can be true together with Delivered. Marking Delivered sets it when it was empty, in the same save as the handover and balance fold, without sending a Pickup message; an Order that was already Ready for pickup keeps that time. Marking the Order not Delivered clears only Delivered and leaves Ready for pickup set when it was set. While the Order is not Delivered, the operator can clear it; clearing does not recall a Pickup message already sent. It cannot be cleared while the Order is Delivered.
+_Avoid_: Delivered alone meaning ready, WhatsApp Order Delivery, recalling a Pickup message
 
 **Pickup message**:
-The WhatsApp template `jakkash_order_ready_for_pickup` plus the order PDF, sent when an Order is marked Ready for pickup. It is not WhatsApp Order Delivery. A message already sent cannot be recalled by clearing Ready for pickup.
-_Avoid_: Order Delivery Template, marking Delivered
+The WhatsApp template `jakkash_order_ready_for_pickup` plus the order PDF, sent when an operator marks Ready for pickup on an Order that is not Delivered, or when the Order report sends it for a not-Delivered Order whose last Pickup message failed, was canceled, or never went out. It is not WhatsApp Order Delivery and it is not sent once the Order is Delivered, including when Delivered was what set Ready for pickup. A message already sent cannot be recalled by clearing Ready for pickup.
+_Avoid_: Order Delivery Template, marking Delivered, a Pickup message after handover
 
 **Order Delivery**:
 The act of sending an order to a client through an outbound channel after the order has been created.

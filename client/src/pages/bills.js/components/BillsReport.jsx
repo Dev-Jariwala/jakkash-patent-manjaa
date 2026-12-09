@@ -30,7 +30,7 @@ const BillsReport = () => {
     const [spanHadOrders, setSpanHadOrders] = useState(false);
     const [showReadyForPickup, setShowReadyForPickup] = useState(false);
     const [showDelivered, setShowDelivered] = useState(false);
-    const [markReadyModalRows, setMarkReadyModalRows] = useState(null);
+    const [markReadyModalOrders, setMarkReadyModalOrders] = useState(null);
     const pendingSpanMergeRef = useRef(null);
     const closingMarkModalFromUiRef = useRef(false);
 
@@ -82,7 +82,7 @@ const BillsReport = () => {
 
     const closeMarkReadyModal = useCallback(() => {
         applyPendingSpanMerge();
-        setMarkReadyModalRows(null);
+        setMarkReadyModalOrders(null);
     }, [applyPendingSpanMerge]);
 
     const dismissMarkReadyModal = useCallback(() => {
@@ -95,7 +95,7 @@ const BillsReport = () => {
     }, [closeMarkReadyModal]);
 
     useEffect(() => {
-        if (markReadyModalRows === null) {
+        if (markReadyModalOrders === null) {
             return undefined;
         }
 
@@ -112,7 +112,7 @@ const BillsReport = () => {
         return () => {
             window.removeEventListener("popstate", handlePopState);
         };
-    }, [markReadyModalRows, closeMarkReadyModal]);
+    }, [markReadyModalOrders, closeMarkReadyModal]);
 
     const { mutate: markReportReady, isPending: isMarkReadyPending } = useMutation({
         mutationFn: ({ collection_id, order_type, order_ids }) =>
@@ -123,15 +123,34 @@ const BillsReport = () => {
                 updated.map((order) => [order.order_id, order])
             );
 
+            const spanById = new Map(
+                (variables?.spanSnapshot || []).map((order) => [order.order_id, order])
+            );
+            const updatedById = new Map(
+                updated.map((order) => [order.order_id, order])
+            );
             const pdfById = new Map(
                 (variables?.pdfRows || []).map((order) => [order.order_id, order])
             );
-            const modalRows = (response?.data?.results || []).map((row) => ({
-                ...row,
-                order_no: row.order_no ?? pdfById.get(row.order_id)?.order_no,
-                name: row.name ?? pdfById.get(row.order_id)?.name,
-            }));
-            setMarkReadyModalRows(modalRows);
+            const modalOrders = (response?.data?.results || []).map((row) => {
+                const fromSpan = spanById.get(row.order_id) || {};
+                const fromPdf = pdfById.get(row.order_id) || {};
+                const fromUpdated = updatedById.get(row.order_id) || {};
+                return {
+                    ...fromSpan,
+                    ...fromPdf,
+                    ...fromUpdated,
+                    order_id: row.order_id,
+                    order_no:
+                        row.order_no ??
+                        fromUpdated.order_no ??
+                        fromPdf.order_no ??
+                        fromSpan.order_no,
+                    name:
+                        row.name ?? fromUpdated.name ?? fromPdf.name ?? fromSpan.name,
+                };
+            });
+            setMarkReadyModalOrders(modalOrders);
         },
         onError: (error) => {
             toast.error(
@@ -176,6 +195,7 @@ const BillsReport = () => {
             order_type: orderType,
             order_ids: pdfRows.map((row) => row.order_id),
             pdfRows,
+            spanSnapshot: fetchedSpan,
         });
     };
 
@@ -248,8 +268,9 @@ const BillsReport = () => {
                     )}
                 </>}
             <OrderReportMarkReadyModal
-                open={markReadyModalRows !== null}
-                rows={markReadyModalRows || []}
+                open={markReadyModalOrders !== null}
+                collectionId={activeCollection}
+                orders={markReadyModalOrders || []}
                 onClose={dismissMarkReadyModal}
             />
         </div>

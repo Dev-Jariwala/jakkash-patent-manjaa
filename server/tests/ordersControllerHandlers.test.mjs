@@ -226,6 +226,7 @@ describe("orders controller handlers (regression)", () => {
         delivered_at: null,
         pickup_whatsapp_status: "no",
         pickup_whatsapp_has_attempt: false,
+        pickup_whatsapp_metadata: null,
       },
       {
         order_id: reportRows[1].order_id,
@@ -236,6 +237,7 @@ describe("orders controller handlers (regression)", () => {
         delivered_at: null,
         pickup_whatsapp_status: "no",
         pickup_whatsapp_has_attempt: false,
+        pickup_whatsapp_metadata: null,
       },
     ]);
     assert.deepEqual(boundRange, [10, 11]);

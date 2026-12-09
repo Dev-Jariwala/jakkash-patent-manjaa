@@ -22,6 +22,7 @@ export function shapeOrderReportRows(orders) {
       pickup_whatsapp_has_attempt: orderHasPickupWhatsAppAttempt(
         order.pickup_whatsapp_metadata
       ),
+      pickup_whatsapp_metadata: pickupMetadata,
     };
   });
 }

@@ -45,6 +45,7 @@ const WhatsAppCancelAction = ({
   metadataField = "whatsapp_metadata",
   cancelFn = forceCancelOrderWhatsAppDelivery,
   canceledSuccessFallback = "WhatsApp order delivery canceled",
+  extraInvalidateQueryKeys = [],
 }) => {
   const queryClient = useQueryClient();
   const [isConfirmOpen, setIsConfirmOpen] = useState(false);
@@ -52,15 +53,22 @@ const WhatsAppCancelAction = ({
   const isPickup = metadataField === "pickup_whatsapp_metadata";
   const status = getWhatsAppDeliveryStatusForField(bill, metadataField);
 
+  const invalidateOrderQueries = () => {
+    queryClient.invalidateQueries({ queryKey: ["orders"] });
+    // The edit form reads the order under its own key; refreshing it is what
+    // lifts the edit lock as soon as the cancel lands (ADR 0005).
+    queryClient.invalidateQueries({ queryKey: ["order"] });
+    for (const queryKey of extraInvalidateQueryKeys) {
+      queryClient.invalidateQueries({ queryKey });
+    }
+  };
+
   const cancelMutation = useMutation({
     mutationFn: cancelFn,
     onSuccess: (response) => {
       toast.success(response?.data?.message || canceledSuccessFallback);
       setIsConfirmOpen(false);
-      queryClient.invalidateQueries({ queryKey: ["orders"] });
-      // The edit form reads the order under its own key; refreshing it is what
-      // lifts the edit lock as soon as the cancel lands (ADR 0005).
-      queryClient.invalidateQueries({ queryKey: ["order"] });
+      invalidateOrderQueries();
     },
     onError: (error) => {
       const response = error?.response?.data;
@@ -68,10 +76,7 @@ const WhatsAppCancelAction = ({
       toast.error(response?.message || `Failed to cancel WhatsApp delivery: ${error.message}`);
       // A delivery that finished while the dialog was open lands here, so pull
       // the real status back in instead of leaving a stale `processing` chip.
-      queryClient.invalidateQueries({ queryKey: ["orders"] });
-      // The edit form reads the order under its own key; refreshing it is what
-      // lifts the edit lock as soon as the cancel lands (ADR 0005).
-      queryClient.invalidateQueries({ queryKey: ["order"] });
+      invalidateOrderQueries();
     },
   });
 
