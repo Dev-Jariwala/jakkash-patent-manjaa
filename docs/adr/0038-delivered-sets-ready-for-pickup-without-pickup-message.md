@@ -1,0 +1,7 @@
+# Delivered sets Ready for pickup without a Pickup message
+
+Marking an Order Delivered sets Ready for pickup in the same save when that time was empty, folds any balance into the advance, and does not enqueue a Pickup message or write pickup WhatsApp metadata, so a handed-over Order no longer shows Not ready and the Pickup WhatsApp cell stays empty when the handover was the only reason it became Ready.
+
+Orders that were already Delivered and still not Ready for pickup are not backfilled, so old handovers are not rewritten and those Clients get no retroactive Pickup message. Marking the Order not Delivered clears only Delivered and leaves Ready for pickup unchanged, so an Order back at the shop can still be notified later when an operator marks Ready for pickup on a not-ready Order or when the Order report queues a Pickup message again. The orders list still skips every Order that is already Ready for pickup on its Mark ready for pickup action, including when that Order’s last Pickup message failed, was canceled, or never went out. Only the Order report may send again for those already-Ready Orders, and only while they are not Delivered.
+
+Sending the Pickup message when marking Delivered was rejected because the Client was just handed the Order. Leaving Ready for pickup unset on Delivered was rejected because finished Orders still looked unfinished on the list. Clearing Ready for pickup when the handover is undone was rejected because the shelf step stays a separate fact from undoing delivery.

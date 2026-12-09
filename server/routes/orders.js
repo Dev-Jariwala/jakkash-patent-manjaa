@@ -10,6 +10,11 @@ router.get('/:collection_id/orders-all', ordersControllers.getAllOrders);
 router.get('/:collection_id/orders/next-order-no', ordersControllers.getNextOrderNo);
 router.get('/:collection_id/orders/:order_id', ordersControllers.getOrderById);
 router.get('/:collection_id/orders/:order_type/report', ordersControllers.getOrderReport);
+router.patch(
+  '/:collection_id/orders/:order_type/report/ready-for-pickup',
+  ordersValidators.validateOrderReportMarkReadyForPickup,
+  ordersControllers.markOrderReportReadyForPickupHandler
+);
 router.get('/:collection_id/orders/wholesale-orders/csv-report', ordersControllers.getWholesaleOrdersCsvReport);
 router.get('/:collection_id/orders/wholesale-orders/pdf-report/:mobile', ordersControllers.getWholeSaleOrdersByMobile);
 router.put('/:collection_id/orders/:order_id', ordersValidators.validateUpdateOrderById, ordersControllers.updateOrderById);

@@ -510,6 +510,39 @@ export const validateResendOrderWhatsAppDelivery = [
   },
 ];
 
+export const validateOrderReportMarkReadyForPickup = [
+  param("collection_id")
+    .notEmpty()
+    .withMessage("collection_id is required")
+    .custom(async (value, { req }) => {
+      const [collection] = await query(
+        "SELECT * FROM collections WHERE collection_id = $1",
+        [value]
+      );
+      if (!collection) {
+        throw new Error("collection not found");
+      }
+      req.collection = collection;
+      return true;
+    }),
+  param("order_type")
+    .notEmpty()
+    .withMessage("order_type is required")
+    .isIn(["retail", "wholesale"])
+    .withMessage("order_type must be either retail or wholesale"),
+  body("order_ids")
+    .isArray({ min: 1 })
+    .withMessage("order_ids must be a non-empty array"),
+  body("order_ids.*").isUUID().withMessage("each order_id must be a valid UUID"),
+  (req, res, next) => {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) {
+      return res.status(400).json({ errors: errors.array() });
+    }
+    next();
+  },
+];
+
 export const validateMarkOrdersReadyForPickup = [
   param("collection_id")
     .notEmpty()

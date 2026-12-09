@@ -131,6 +131,15 @@ export const getOrderReport = async ({ collection_id, order_type, fromBillNo, to
     return response;
 }
 
+export const markOrderReportReadyForPickup = async ({ collection_id, order_type, order_ids }) => {
+    const response = await axios({
+        method: "PATCH",
+        url: `${import.meta.env.VITE_BACKEND_URL}collections/${collection_id}/orders/${order_type}/report/ready-for-pickup`,
+        data: { order_ids },
+    });
+    return response;
+}
+
 export const getWholeSaleOrdersByMobile = async ({ collection_id, mobile }) => {
     const response = await axios({
         method: "GET",

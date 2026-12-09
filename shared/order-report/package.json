@@ -1,0 +1,11 @@
+{
+  "name": "@jakkash/order-report",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./filterOrderReportRows.js",
+    "./filterOrderReportRows.js": "./filterOrderReportRows.js",
+    "./decideOrderReportMarkReadyForPickup.js": "./decideOrderReportMarkReadyForPickup.js"
+  }
+}

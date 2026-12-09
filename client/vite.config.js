@@ -11,6 +11,7 @@ export default defineConfig({
     alias: {
       "@": path.resolve(__dirname, "./src"),
       "@jakkash/bill-pdf": path.resolve(__dirname, "../shared/bill-pdf"),
+      "@jakkash/order-report": path.resolve(__dirname, "../shared/order-report"),
       "@react-pdf/renderer": path.resolve(clientNodeModules, "@react-pdf/renderer"),
       "date-fns": path.resolve(clientNodeModules, "date-fns"),
       react: path.resolve(clientNodeModules, "react"),

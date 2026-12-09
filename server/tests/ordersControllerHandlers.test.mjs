@@ -181,8 +181,24 @@ describe("orders controller handlers (regression)", () => {
 
   it("getOrderReport returns queried rows under orders", async () => {
     const reportRows = [
-      { order_no: 10, name: "Acme", total_firki: 3 },
-      { order_no: 11, name: "Beta", total_firki: 1 },
+      {
+        order_id: "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11",
+        order_no: 10,
+        name: "Acme",
+        total_firki: 3,
+        ready_for_pickup_at: null,
+        delivered_at: null,
+        pickup_whatsapp_metadata: null,
+      },
+      {
+        order_id: "b1eebc99-9c0b-4ef8-bb6d-6bb9bd380a22",
+        order_no: 11,
+        name: "Beta",
+        total_firki: 1,
+        ready_for_pickup_at: null,
+        delivered_at: null,
+        pickup_whatsapp_metadata: null,
+      },
     ];
     let boundRange;
     __setQueryImplementationForTests(async (_sql, values) => {
@@ -200,7 +216,28 @@ describe("orders controller handlers (regression)", () => {
     );
 
     assert.equal(res.statusCode, 200);
-    assert.deepEqual(res.body.orders, reportRows);
+    assert.deepEqual(res.body.orders, [
+      {
+        order_id: reportRows[0].order_id,
+        order_no: 10,
+        name: "Acme",
+        total_firki: 3,
+        ready_for_pickup_at: null,
+        delivered_at: null,
+        pickup_whatsapp_status: "no",
+        pickup_whatsapp_has_attempt: false,
+      },
+      {
+        order_id: reportRows[1].order_id,
+        order_no: 11,
+        name: "Beta",
+        total_firki: 1,
+        ready_for_pickup_at: null,
+        delivered_at: null,
+        pickup_whatsapp_status: "no",
+        pickup_whatsapp_has_attempt: false,
+      },
+    ]);
     assert.deepEqual(boundRange, [10, 11]);
   });
 

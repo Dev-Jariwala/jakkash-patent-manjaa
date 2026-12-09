@@ -10,9 +10,11 @@ import {
 import {
   decideClearOrdersReadyForPickup,
   decideMarkOrdersReadyForPickup,
+  decideOrderDeliveryUpdate,
   fulfillPickupDeliveryPlans,
   CLEAR_READY_SKIP_REASON,
   MARK_READY_SKIP_REASON,
+  ORDER_DELIVERY_UPDATE_OUTCOME,
   PICKUP_MESSAGE_ACTION,
 } from "../services/markOrderReadyForPickup.js";
 
@@ -31,6 +33,103 @@ function baseOrder(overrides = {}) {
     ...overrides,
   };
 }
+
+describe("deliver decision for one order", () => {
+  it("sets Ready for pickup and queues no Pickup message when marking Delivered on a not-ready Order", () => {
+    const order = baseOrder({ advance: 100, total_due: 50 });
+
+    const result = decideOrderDeliveryUpdate({ order, markDelivered: true });
+
+    assert.equal(result.outcome, ORDER_DELIVERY_UPDATE_OUTCOME.APPLY);
+    assert.equal(result.markDelivered, true);
+    assert.equal(result.setReadyForPickup, true);
+    assert.equal(result.preserveReadyForPickupAt, null);
+    assert.equal(result.nextAdvance, 150);
+    assert.equal(result.nextTotalDue, 0);
+    assert.deepEqual(result.pickupMessage, {
+      action: PICKUP_MESSAGE_ACTION.NONE,
+      queued: false,
+    });
+  });
+
+  it("keeps the Ready time and queues nothing when marking Delivered on an already-ready Order", () => {
+    const readyAt = "2026-01-02T09:00:00.000Z";
+    const order = baseOrder({
+      ready_for_pickup_at: readyAt,
+      advance: 80,
+      total_due: 20,
+    });
+
+    const result = decideOrderDeliveryUpdate({ order, markDelivered: true });
+
+    assert.equal(result.outcome, ORDER_DELIVERY_UPDATE_OUTCOME.APPLY);
+    assert.equal(result.setReadyForPickup, false);
+    assert.equal(result.preserveReadyForPickupAt, readyAt);
+    assert.equal(result.nextAdvance, 100);
+    assert.deepEqual(result.pickupMessage, {
+      action: PICKUP_MESSAGE_ACTION.NONE,
+      queued: false,
+    });
+  });
+
+  it("clears only Delivered and leaves Ready for pickup when marking not Delivered", () => {
+    const readyAt = "2026-01-02T09:00:00.000Z";
+    const order = baseOrder({
+      delivered_at: "2026-01-03T12:00:00.000Z",
+      ready_for_pickup_at: readyAt,
+      advance: 200,
+      total_due: 0,
+    });
+
+    const result = decideOrderDeliveryUpdate({ order, markDelivered: false });
+
+    assert.equal(result.outcome, ORDER_DELIVERY_UPDATE_OUTCOME.APPLY);
+    assert.equal(result.markDelivered, false);
+    assert.equal(result.setReadyForPickup, false);
+    assert.equal(result.preserveReadyForPickupAt, readyAt);
+    assert.equal(result.nextAdvance, 200);
+    assert.equal(result.nextTotalDue, 0);
+    assert.equal(result.pickupMessage, null);
+  });
+
+  it("refuses Delivered while create-time WhatsApp Order Delivery is Processing", () => {
+    const processingCreateTime = buildProcessingWhatsAppMetadata(
+      createInitialWhatsAppMetadata({ deliveryRequested: true }),
+      { queueJobId: "create-job" }
+    );
+    const order = baseOrder({ whatsapp_metadata: processingCreateTime });
+
+    const result = decideOrderDeliveryUpdate({ order, markDelivered: true });
+
+    assert.equal(result.outcome, ORDER_DELIVERY_UPDATE_OUTCOME.BLOCKED_PROCESSING);
+  });
+
+  it("refuses Delivered while a Pickup message is Processing", () => {
+    const order = baseOrder({
+      ready_for_pickup_at: "2026-01-02T09:00:00.000Z",
+      pickup_whatsapp_metadata: buildProcessingWhatsAppMetadata(
+        createInitialWhatsAppMetadata({ deliveryRequested: true }),
+        { queueJobId: "pickup-job" }
+      ),
+    });
+
+    const result = decideOrderDeliveryUpdate({ order, markDelivered: true });
+
+    assert.equal(result.outcome, ORDER_DELIVERY_UPDATE_OUTCOME.BLOCKED_PROCESSING);
+  });
+
+  it("returns no_change when deliver state already matches", () => {
+    const delivered = baseOrder({ delivered_at: "2026-01-03T12:00:00.000Z" });
+    assert.equal(
+      decideOrderDeliveryUpdate({ order: delivered, markDelivered: true }).outcome,
+      ORDER_DELIVERY_UPDATE_OUTCOME.NO_CHANGE
+    );
+    assert.equal(
+      decideOrderDeliveryUpdate({ order: baseOrder(), markDelivered: false }).outcome,
+      ORDER_DELIVERY_UPDATE_OUTCOME.NO_CHANGE
+    );
+  });
+});
 
 describe("mark-ready decision for one order", () => {
   it("marks an eligible order and queues no Pickup message when the service is off", () => {

@@ -85,6 +85,9 @@ export function createOrdersWorld({
         order.delivered_at = new Date().toISOString();
         order.advance = nextAdvance;
         order.total_due = 0;
+        if (!order.ready_for_pickup_at) {
+          order.ready_for_pickup_at = new Date().toISOString();
+        }
       } else {
         order.delivered_at = null;
       }

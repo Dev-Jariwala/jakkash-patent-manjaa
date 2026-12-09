@@ -18,6 +18,10 @@ import {
   explainRejectedBillUpdate,
 } from "../services/whatsappBillEditGuard.js";
 import {
+  decideOrderDeliveryUpdate,
+  ORDER_DELIVERY_UPDATE_OUTCOME,
+} from "../services/markOrderReadyForPickup.js";
+import {
   markOrderReadyForPickup as markOrderReadyForPickupService,
   markOrdersReadyForPickup as markOrdersReadyForPickupService,
   MarkOrderReadyForPickupError,
@@ -32,6 +36,8 @@ import {
   getClientByMobileWithLocation,
 } from "../services/clientMaintenanceStore.js";
 import { assembleClientReport } from "../services/clientReportAssembly.js";
+import { shapeOrderReportRows } from "../services/orderReport.js";
+import { markOrderReportReadyForPickup as markOrderReportReadyForPickupService } from "../services/orderReportMarkReadyForPickupApply.js";
 
 // CREATE TABLE bills (
 // 	   sr_no SERIAL PRIMARY KEY,
@@ -273,6 +279,26 @@ export const markOrdersReadyForPickupHandler = async (req, res) => {
     });
   } catch (error) {
     handleError("markOrdersReadyForPickup", res, error);
+  }
+};
+
+export const markOrderReportReadyForPickupHandler = async (req, res) => {
+  const { collection_id, order_type } = req.params;
+  try {
+    const orderIds = Array.isArray(req.body?.order_ids) ? req.body.order_ids : [];
+    const result = await markOrderReportReadyForPickupService({
+      collectionId: collection_id,
+      orderType: order_type,
+      orderIds,
+    });
+
+    res.status(200).json({
+      message: "Order report mark ready for pickup completed",
+      results: result.results,
+      orders: result.orders,
+    });
+  } catch (error) {
+    handleError("markOrderReportReadyForPickup", res, error);
   }
 };
 
@@ -580,23 +606,29 @@ export const updateOrderDeliveryStatus = async (req, res) => {
     if (!order) {
       return res.status(404).json({ message: 'Order not found' });
     }
-    if ((order.delivered_at && is_delivered) || (!order.delivered_at && !is_delivered)) {
+
+    const decision = decideOrderDeliveryUpdate({ order, markDelivered: is_delivered });
+    if (decision.outcome === ORDER_DELIVERY_UPDATE_OUTCOME.NO_CHANGE) {
       return res.status(400).json({ message: 'Order delivery status is already ' + (is_delivered ? 'delivered' : 'not delivered') });
     }
+    if (decision.outcome === ORDER_DELIVERY_UPDATE_OUTCOME.BLOCKED_PROCESSING) {
+      assertBillEditableFromMetadata(order.whatsapp_metadata, order.pickup_whatsapp_metadata);
+    }
 
-    // Marking delivered rolls total_due into advance, and both are printed on
-    // the bill PDF, so this is a bill change like any other and must not land
-    // while a delivery is generating that PDF (ADR 0005).
-    assertBillEditableFromMetadata(order.whatsapp_metadata, order.pickup_whatsapp_metadata);
-
-    const nextAdvance = is_delivered && Number(order.total_due) > 0
-      ? Number(order.advance) + Number(order.total_due)
-      : Number(order.advance);
-    const nextTotalDue = is_delivered ? 0 : Number(order.total_due);
+    const readyForPickupClause = decision.markDelivered
+      ? ", ready_for_pickup_at = COALESCE(ready_for_pickup_at, now())"
+      : "";
 
     const [updatedOrder] = await query(
-      `update orders set delivered_at = $1, advance = $2, total_due = $3 where order_id = $4 and collection_id = $5 and ${BILL_EDITABLE_SQL_CONDITION('$6')} returning *`,
-      [is_delivered ? 'now()' : null, nextAdvance, nextTotalDue, order_id, collection_id, EDIT_BLOCKING_STATUSES_PARAM]
+      `update orders set delivered_at = $1, advance = $2, total_due = $3${readyForPickupClause} where order_id = $4 and collection_id = $5 and ${BILL_EDITABLE_SQL_CONDITION('$6')} returning *`,
+      [
+        decision.markDelivered ? 'now()' : null,
+        decision.nextAdvance,
+        decision.nextTotalDue,
+        order_id,
+        collection_id,
+        EDIT_BLOCKING_STATUSES_PARAM,
+      ]
     );
     if (!updatedOrder) {
       throw await explainRejectedBillUpdate({
@@ -689,7 +721,8 @@ export const getOrderReport = async (req, res) => {
   const { fromBillNo, toBillNo } = req.query;
   try {
     let billsQuery = `
-      select order_no, name, total_firki from orders where collection_id = $1 AND order_type = $2
+      select order_id, order_no, name, total_firki, ready_for_pickup_at, delivered_at, pickup_whatsapp_metadata
+      from orders where collection_id = $1 AND order_type = $2
     `;
     let billsParams = [collection_id, order_type];
     const fromText = String(fromBillNo ?? "").trim();
@@ -707,7 +740,10 @@ export const getOrderReport = async (req, res) => {
       billsParams.push(fromNo, toNo);
     }
     const orders = await query(billsQuery, billsParams);
-    res.status(200).json({ message: 'Orders retrieved successfully', orders });
+    res.status(200).json({
+      message: "Orders retrieved successfully",
+      orders: shapeOrderReportRows(orders),
+    });
   } catch (error) {
     handleError('getOrderReport', res, error);
   }

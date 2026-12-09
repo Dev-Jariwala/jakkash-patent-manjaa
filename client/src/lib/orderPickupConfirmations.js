@@ -17,8 +17,8 @@ export function getMarkDeliveredConfirmation({ readyForPickupAt } = {}) {
   }
 
   return {
-    title: "This order was not marked ready for pickup. Deliver anyway?",
+    title: "Mark this order as delivered and ready for pickup?",
     description:
-      "Delivering does not mark the order ready for pickup and does not send the Pickup message.",
+      "This will mark the order as delivered and ready for pickup. No Pickup message is sent.",
   };
 }

@@ -1,5 +1,9 @@
 import { parseWhatsAppMetadata } from "./whatsappBillDeliveryErrors.js";
-import { WHATSAPP_DELIVERY_STATUS } from "./whatsappBillMetadata.js";
+import {
+  createInitialWhatsAppMetadata,
+  evaluateBillEditEligibilityFromBothMetadata,
+  WHATSAPP_DELIVERY_STATUS,
+} from "./whatsappBillMetadata.js";
 
 export const MARK_READY_SKIP_REASON = {
   NOT_FOUND: "not_found",
@@ -22,9 +26,74 @@ export const CLEAR_READY_SKIP_REASON = {
   PICKUP_PROCESSING: "pickup_processing",
 };
 
+export const ORDER_DELIVERY_UPDATE_OUTCOME = {
+  NO_CHANGE: "no_change",
+  BLOCKED_PROCESSING: "blocked_processing",
+  APPLY: "apply",
+};
+
 function pickupStatusIsProcessing(order) {
   const metadata = parseWhatsAppMetadata(order?.pickup_whatsapp_metadata) || null;
   return (metadata?.status || WHATSAPP_DELIVERY_STATUS.NO) === WHATSAPP_DELIVERY_STATUS.PROCESSING;
+}
+
+function readBothWhatsAppMetadata(order) {
+  return {
+    whatsappMetadata:
+      parseWhatsAppMetadata(order?.whatsapp_metadata) || createInitialWhatsAppMetadata(),
+    pickupMetadata:
+      parseWhatsAppMetadata(order?.pickup_whatsapp_metadata) || createInitialWhatsAppMetadata(),
+  };
+}
+
+/**
+ * Pure deliver / not-deliver decision (PRD testing seam). Folding the balance,
+ * setting Ready for pickup on handover when it was empty, and pickup enqueue
+ * are decided here; persistence and HTTP stay outside.
+ */
+export function decideOrderDeliveryUpdate({ order, markDelivered }) {
+  const currentlyDelivered = Boolean(order?.delivered_at);
+  if (currentlyDelivered === markDelivered) {
+    return { outcome: ORDER_DELIVERY_UPDATE_OUTCOME.NO_CHANGE };
+  }
+
+  const { whatsappMetadata, pickupMetadata } = readBothWhatsAppMetadata(order);
+  const eligibility = evaluateBillEditEligibilityFromBothMetadata(whatsappMetadata, pickupMetadata);
+  if (!eligibility.allowed) {
+    return {
+      outcome: ORDER_DELIVERY_UPDATE_OUTCOME.BLOCKED_PROCESSING,
+      reason: eligibility.reason,
+      deliveryStatus: eligibility.status,
+    };
+  }
+
+  if (markDelivered) {
+    const shouldSetReadyForPickup = !order.ready_for_pickup_at;
+    const nextAdvance =
+      Number(order.total_due) > 0
+        ? Number(order.advance) + Number(order.total_due)
+        : Number(order.advance);
+
+    return {
+      outcome: ORDER_DELIVERY_UPDATE_OUTCOME.APPLY,
+      markDelivered: true,
+      setReadyForPickup: shouldSetReadyForPickup,
+      preserveReadyForPickupAt: order.ready_for_pickup_at || null,
+      nextAdvance,
+      nextTotalDue: 0,
+      pickupMessage: { action: PICKUP_MESSAGE_ACTION.NONE, queued: false },
+    };
+  }
+
+  return {
+    outcome: ORDER_DELIVERY_UPDATE_OUTCOME.APPLY,
+    markDelivered: false,
+    setReadyForPickup: false,
+    preserveReadyForPickupAt: order.ready_for_pickup_at || null,
+    nextAdvance: Number(order.advance),
+    nextTotalDue: Number(order.total_due),
+    pickupMessage: null,
+  };
 }
 
 /**
