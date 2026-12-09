@@ -99,7 +99,7 @@ function isOrderFormTextField(target) {
 function productRowForBarcode(catalog, rows, code) {
     const normalized = String(code ?? "").trim().toUpperCase();
     const product = (catalog ?? []).find((item) => {
-        if (!item?.barcode || item.is_labour) {
+        if (!item?.barcode) {
             return false;
         }
         return String(item.barcode).trim().toUpperCase() === normalized;

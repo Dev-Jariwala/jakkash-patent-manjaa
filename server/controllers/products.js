@@ -125,7 +125,8 @@ export const getProductsReport = async (req, res) => {
       `
       SELECT 
         p.product_id, 
-        p.product_name, 
+        p.product_name,
+        p.barcode,
         SUM(CASE WHEN b.order_type = 'retail' THEN bi.quantity ELSE 0 END) as retail_quantity,
         SUM(CASE WHEN b.order_type = 'wholesale' THEN bi.quantity ELSE 0 END) as wholesale_quantity,
         SUM(CASE WHEN b.order_type = 'retail' THEN bi.quantity * bi.price ELSE 0 END) as retail_amount,
@@ -134,7 +135,7 @@ export const getProductsReport = async (req, res) => {
       LEFT JOIN order_items bi ON p.product_id = bi.product_id
       LEFT JOIN orders b ON bi.order_id = b.order_id
       WHERE p.collection_id = $1
-      GROUP BY p.product_id, p.product_name, p.display_position
+      GROUP BY p.product_id, p.product_name, p.barcode, p.display_position
       ORDER BY p.display_position ASC
       `,
       [collection_id]

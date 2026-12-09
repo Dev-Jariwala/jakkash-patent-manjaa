@@ -37,7 +37,7 @@ An item in one collection whose category is Product or Labour, and that may name
 _Avoid_: Bill line, storing rates on the product, a required tax code
 
 **Product barcode**:
-The one scannable code on a physical Product. Every sticker for that Product carries the same code. Labour has none.
+The one scannable code on a Product, whether its category is Product or Labour. Every sticker for that Product carries the same code.
 _Avoid_: the product name, the product id, a code per piece, an EAN-13
 
 **Empty lines barcode**:
@@ -45,7 +45,7 @@ One static shop barcode, not tied to a Product. Scanning it on an open Order zer
 _Avoid_: clear barcode, reset barcode, a Product barcode
 
 **Product sticker**:
-The adhesive physical tag printed for a Product, carrying its Product barcode and product name. Labour has none.
+The adhesive physical tag printed for a Product, carrying its Product barcode and product name.
 _Avoid_: barcode label, receipt slip, order QR code
 
 **Inactive product**:

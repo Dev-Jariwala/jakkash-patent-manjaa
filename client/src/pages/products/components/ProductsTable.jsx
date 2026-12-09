@@ -17,7 +17,12 @@ import {
 } from "@/components/ui/tooltip";
 import { Chip } from "@/components/ui/chip";
 import { useDebounce, useLocalStorage } from "@uidotdev/usehooks";
-import { getProductsByCollectionId } from "@/services/products";
+import { getProductsByCollectionId, getProductsReport } from "@/services/products";
+import {
+  downloadProductsReportCsv,
+  mapProductsReportRows,
+} from "./productsReportCsv";
+import { Spinner } from "@/components/ui/spinner";
 import { toast } from "react-toastify";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Avatar, AvatarImage } from "@/components/ui/avatar";
@@ -192,6 +197,15 @@ const ProductsTable = ({ onPrintBarcode }) => {
     enabled: !!activeCollection,
   });
 
+  const { refetch: refetchProductsReport, isFetching: isProductsReportCsvLoading } = useQuery({
+    queryKey: ["prodcutsReport", { collection_id: activeCollection }],
+    queryFn: async () => {
+      const res = await getProductsReport({ collection_id: activeCollection });
+      return mapProductsReportRows(res.data?.products);
+    },
+    enabled: false,
+  });
+
   const data = useMemo(() => productData?.products ?? [], [productData]);
   const columns = useMemo(() => columnsDef, []);
   const table = useReactTable({
@@ -251,6 +265,29 @@ const ProductsTable = ({ onPrintBarcode }) => {
             </Avatar>
             <span className=" text-sm"> Report</span>
           </Link>
+          <Button
+            type="button"
+            variant="none"
+            className="flex items-center cursor-pointer border border-green-500/30 gap-x-2 py-1 px-2 rounded-lg text-sm text-green-600 dark:text-green-400 hover:bg-green-500/10 focus:outline-none focus:bg-green-500/10 font-normal"
+            disabled={!activeCollection || isProductsReportCsvLoading}
+            onClick={async () => {
+              const result = await refetchProductsReport();
+              const rows = result.data ?? [];
+              if (!rows.length) {
+                return;
+              }
+              downloadProductsReportCsv(rows);
+            }}
+          >
+            {isProductsReportCsvLoading ? (
+              <Spinner />
+            ) : (
+              <Avatar className="w-6 h-6 rounded-none">
+                <AvatarImage src={`/csv.svg`} />
+              </Avatar>
+            )}
+            <span className="text-sm">CSV Report</span>
+          </Button>
           <DataTableViewOptions table={table} headers={headers} />
           <Select value={pagination.pageSize} onValueChange={(value) => setPagination((prev) => ({ ...prev, pageSize: value }))}>
             <SelectTrigger className="w-16 py-1.5">
@@ -320,32 +357,28 @@ const ProductsTable = ({ onPrintBarcode }) => {
                               <Pencil size={16} className="text-green-500" />
                             </Link>
                           </ProductRowActionTooltip>
-                          {row.original?.is_labour ? null : (
-                            <>
-                              <ProductRowActionTooltip label="Print barcode">
-                                <button
-                                  type="button"
-                                  onClick={() => onPrintBarcode?.(row.original)}
-                                  className="hover:bg-accent rounded-full size-8 flex items-center justify-center"
-                                  aria-label="Print barcode"
-                                >
-                                  <Printer size={16} className="text-indigo-500" />
-                                </button>
-                              </ProductRowActionTooltip>
-                              {row.original?.barcode ? (
-                                <ProductRowActionTooltip label="Copy barcode">
-                                  <button
-                                    type="button"
-                                    onClick={() => handleCopyBarcode(row.original.barcode)}
-                                    className="hover:bg-accent rounded-full size-8 flex items-center justify-center"
-                                    aria-label="Copy barcode"
-                                  >
-                                    <Copy size={16} className="text-sky-500" />
-                                  </button>
-                                </ProductRowActionTooltip>
-                              ) : null}
-                            </>
-                          )}
+                          <ProductRowActionTooltip label="Print barcode">
+                            <button
+                              type="button"
+                              onClick={() => onPrintBarcode?.(row.original)}
+                              className="hover:bg-accent rounded-full size-8 flex items-center justify-center"
+                              aria-label="Print barcode"
+                            >
+                              <Printer size={16} className="text-indigo-500" />
+                            </button>
+                          </ProductRowActionTooltip>
+                          {row.original?.barcode ? (
+                            <ProductRowActionTooltip label="Copy barcode">
+                              <button
+                                type="button"
+                                onClick={() => handleCopyBarcode(row.original.barcode)}
+                                className="hover:bg-accent rounded-full size-8 flex items-center justify-center"
+                                aria-label="Copy barcode"
+                              >
+                                <Copy size={16} className="text-sky-500" />
+                              </button>
+                            </ProductRowActionTooltip>
+                          ) : null}
                         </TableCell>
                       </TableRow>
                     ))

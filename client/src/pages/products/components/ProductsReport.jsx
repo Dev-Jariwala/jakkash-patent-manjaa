@@ -6,6 +6,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useLocalStorage } from "@uidotdev/usehooks";
 import { useEffect } from "react";
 import { toast } from "react-toastify";
+import { mapProductsReportRows } from "./productsReportCsv";
 
 const headers = [
     // { label: "Product Name", key: "product_id" },
@@ -16,6 +17,7 @@ const headers = [
     { label: "Retail Amount", key: "retail_amount", price: true },
     { label: "Total Quantity", key: "total_quantity" },
     { label: "Total Amount", key: "total_amount", price: true },
+    { label: "Barcode", key: "barcode" },
 ];
 
 const ProductsReport = () => {
@@ -25,14 +27,7 @@ const ProductsReport = () => {
         queryKey: ["prodcutsReport", { collection_id: activeCollection }],
         queryFn: async () => {
             const res = await getProductsReport({ collection_id: activeCollection });
-            const showProducts = res.data?.products?.map(product => {
-                return {
-                    ...product,
-                    total_quantity: Number(product.wholesale_quantity) + Number(product.retail_quantity),
-                    total_amount: Number(product.wholesale_amount) + Number(product.retail_amount),
-                }
-            }) || [];
-            return showProducts;
+            return mapProductsReportRows(res.data?.products);
         }
     });
 
@@ -40,7 +35,7 @@ const ProductsReport = () => {
         if (productsReportError) {
             toast.error(productsReportError?.message || "An error occurred while fetching the report.");
         }
-    }, [productsReportError])
+    }, [productsReportError]);
 
     return (
         <div className="w-full flex flex-col items-center h-full">

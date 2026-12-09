@@ -360,7 +360,7 @@ describe("Product barcode", () => {
     assert.doesNotMatch(saved.barcode, /^\d{13}$/);
   });
 
-  it("gives a new Labour Product no Product barcode", async () => {
+  it("assigns one Product barcode to a new Labour Product and ignores a typed code", async () => {
     const world = createProductWorld();
 
     const saved = await createProduct(world.deps, collectionId, {
@@ -369,7 +369,11 @@ describe("Product barcode", () => {
       barcode: "TYPED-BY-OPERATOR",
     });
 
-    assert.equal(saved.barcode, null);
+    assert.match(saved.barcode, /^[0-9A-HJ-KMNP-TV-Z]{8}$/);
+    assert.notEqual(saved.barcode, saved.product_name);
+    assert.notEqual(saved.barcode, saved.product_id);
+    assert.notEqual(saved.barcode, "TYPED-BY-OPERATOR");
+    assert.doesNotMatch(saved.barcode, /^\d{13}$/);
     assert.equal(saved.is_labour, true);
   });
 
@@ -506,43 +510,142 @@ describe("Product barcode", () => {
     assert.equal(updated.barcode, created.barcode);
   });
 
-  it("assigns a Product barcode when Labour becomes a physical Product only if it has none", async () => {
+  it("assigns a Product barcode when a saved row still has none, whether Labour or category Product", async () => {
     const world = createProductWorld();
+    const sac = world.insertTaxCode({
+      type: "SAC",
+      code: "998821",
+      description: "Embroidery services",
+    });
     const hsn = world.insertTaxCode({
       type: "HSN",
       code: "5209",
       description: "Cotton fabric",
     });
-    const labour = await createProduct(world.deps, collectionId, {
-      ...validProductPayload({ product_name: "Stitching" }),
-      is_labour: 1,
+    const blankLabour = world.seedProduct({
+      collection_id: collectionId,
+      product_name: "Old Stitching",
+      wholesale_price: 50,
+      retail_price: 60,
+      is_labour: true,
+      is_active: false,
+      tax_code_id: sac.tax_code_id,
+      barcode: null,
     });
-    assert.equal(labour.barcode, null);
+    const blankProduct = world.seedProduct({
+      collection_id: collectionId,
+      product_name: "Mystery Cotton",
+      wholesale_price: 10,
+      retail_price: 12,
+      is_labour: false,
+      is_active: true,
+      tax_code_id: hsn.tax_code_id,
+      barcode: null,
+    });
 
-    const physical = await updateProduct(world.deps, labour.product_id, {
+    const labourFilled = await updateProduct(world.deps, blankLabour.product_id, {
       ...validProductPayload({
-        product_name: "Cotton",
+        product_name: "Old Stitching",
+        tax_code_id: sac.tax_code_id,
+        wholesale_price: 50,
+        retail_price: 60,
+      }),
+      is_labour: 1,
+      is_active: 0,
+    });
+    assert.match(labourFilled.barcode, /^[0-9A-HJ-KMNP-TV-Z]{8}$/);
+
+    const productFilled = await updateProduct(world.deps, blankProduct.product_id, {
+      ...validProductPayload({
+        product_name: "Mystery Cotton",
         tax_code_id: hsn.tax_code_id,
       }),
       is_labour: 0,
     });
+    assert.match(productFilled.barcode, /^[0-9A-HJ-KMNP-TV-Z]{8}$/);
 
-    assert.equal(physical.is_labour, false);
-    assert.match(physical.barcode, /^[0-9A-HJ-KMNP-TV-Z]{8}$/);
-
-    const kept = await updateProduct(world.deps, physical.product_id, {
-      ...validProductPayload({ product_name: "Stitching again" }),
-      is_labour: 1,
-    });
-    const again = await updateProduct(world.deps, kept.product_id, {
+    const labourToProduct = await updateProduct(world.deps, labourFilled.product_id, {
       ...validProductPayload({
-        product_name: "Cotton again",
+        product_name: "Cotton service",
         tax_code_id: hsn.tax_code_id,
       }),
       is_labour: 0,
     });
+    assert.equal(labourToProduct.barcode, labourFilled.barcode);
 
-    assert.equal(again.barcode, physical.barcode);
+    const productToLabour = await updateProduct(world.deps, productFilled.product_id, {
+      ...validProductPayload({
+        product_name: "Stitching service",
+        tax_code_id: sac.tax_code_id,
+      }),
+      is_labour: 1,
+    });
+    assert.equal(productToLabour.barcode, productFilled.barcode);
+  });
+
+  it("gives two Labour Products in one collection different Product barcodes", async () => {
+    const world = createProductWorld();
+
+    const first = await createProduct(world.deps, collectionId, {
+      ...validProductPayload({ product_name: "Stitching A" }),
+      is_labour: 1,
+    });
+    const second = await createProduct(world.deps, collectionId, {
+      ...validProductPayload({ product_name: "Stitching B" }),
+      is_labour: 1,
+    });
+
+    assert.notEqual(first.barcode, second.barcode);
+    assert.match(first.barcode, /^[0-9A-HJ-KMNP-TV-Z]{8}$/);
+    assert.match(second.barcode, /^[0-9A-HJ-KMNP-TV-Z]{8}$/);
+  });
+
+  it("keeps a Labour Product barcode on copy while prices and stock start at zero", async () => {
+    const world = createProductWorld();
+    const sac = world.insertTaxCode({
+      type: "SAC",
+      code: "998821",
+      description: "Embroidery services",
+    });
+    world.seedProduct({
+      collection_id: sourceCollectionId,
+      product_name: "Stitching",
+      wholesale_price: 80,
+      retail_price: 100,
+      stock_in_hand: 3,
+      total_stock: 3,
+      is_labour: true,
+      is_active: true,
+      tax_code_id: sac.tax_code_id,
+      barcode: "L4B0UR01",
+    });
+    world.seedProduct({
+      collection_id: sourceCollectionId,
+      product_name: "Retired Stitching",
+      wholesale_price: 40,
+      retail_price: 50,
+      stock_in_hand: 1,
+      total_stock: 1,
+      is_labour: true,
+      is_active: false,
+      tax_code_id: sac.tax_code_id,
+      barcode: "0LDL4B02",
+    });
+
+    const copied = await copyProductsToCollection(
+      world.deps,
+      sourceCollectionId,
+      targetCollectionId
+    );
+
+    assert.equal(copied.length, 1);
+    assert.equal(copied[0].product_name, "Stitching");
+    assert.equal(copied[0].is_labour, true);
+    assert.equal(copied[0].barcode, "L4B0UR01");
+    assert.equal(copied[0].wholesale_price, 0);
+    assert.equal(copied[0].retail_price, 0);
+    assert.equal(copied[0].stock_in_hand, 0);
+    assert.equal(copied[0].total_stock, 0);
   });
 });
 

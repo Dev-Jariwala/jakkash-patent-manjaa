@@ -224,7 +224,7 @@ export async function createProduct(deps, collectionId, rawInput) {
   );
 
   const displayPosition = await deps.getNextDisplayPosition(collectionId);
-  const barcode = isLabour ? null : await assignProductBarcode(deps, collectionId);
+  const barcode = await assignProductBarcode(deps, collectionId);
 
   const row = await deps.insertProduct({
     collection_id: collectionId,
@@ -266,9 +266,7 @@ export async function updateProduct(deps, productId, rawInput) {
   );
   const storedBarcode = existing.barcode ? String(existing.barcode) : null;
   const barcode =
-    isLabour || storedBarcode
-      ? storedBarcode
-      : await assignProductBarcode(deps, existing.collection_id);
+    storedBarcode ?? (await assignProductBarcode(deps, existing.collection_id));
 
   const row = await deps.updateProduct(id, {
     product_name: productName,
