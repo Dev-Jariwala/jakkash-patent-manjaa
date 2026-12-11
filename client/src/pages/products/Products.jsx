@@ -1,15 +1,47 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import ProductsTable from "./components/ProductsTable";
 import ProductBarcodePrintDialog from "./components/ProductBarcodePrintDialog";
 import BreadCrum from "@/components/breadcrum/BreadCrum";
 import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 import { EMPTY_LINES_BARCODE, EMPTY_LINES_LABEL } from "@/lib/emptyLinesBarcode";
+import { getActiveProductsInDisplayOrder } from "@/services/products";
 import { Plus, Printer } from "lucide-react";
 import { useNavigate } from "react-router-dom";
+import { useLocalStorage } from "@uidotdev/usehooks";
+import { toast } from "react-toastify";
+import { printProductBarcodeA4Sheet } from "./printProductBarcodeA4Sheet";
 
 const Products = () => {
   const navigate = useNavigate();
   const [printProduct, setPrintProduct] = useState(null);
+  const [activeCollection] = useLocalStorage("activeCollection", null);
+  const [isListLoading, setIsListLoading] = useState(true);
+  const [isPrintingAllBarcodes, setIsPrintingAllBarcodes] = useState(false);
+
+  const handleListLoadingChange = useCallback((loading) => {
+    setIsListLoading(Boolean(loading));
+  }, []);
+
+  const handlePrintAllBarcodes = async () => {
+    if (!activeCollection || isListLoading || isPrintingAllBarcodes) {
+      return;
+    }
+    setIsPrintingAllBarcodes(true);
+    try {
+      const res = await getActiveProductsInDisplayOrder({ activeCollection });
+      const withBarcode = (res.data?.products ?? []).filter((row) => row?.barcode);
+      if (!withBarcode.length) {
+        toast.info("No active products with a barcode to print.");
+        return;
+      }
+      printProductBarcodeA4Sheet({ products: withBarcode });
+    } catch (error) {
+      toast.error(error?.message || "Could not load products for printing.");
+    } finally {
+      setIsPrintingAllBarcodes(false);
+    }
+  };
 
   return (
     <div className="">
@@ -23,6 +55,20 @@ const Products = () => {
           />
         </div>
         <div className="flex items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            className="gap-2"
+            disabled={!activeCollection || isListLoading || isPrintingAllBarcodes}
+            onClick={handlePrintAllBarcodes}
+          >
+            {isPrintingAllBarcodes ? (
+              <Spinner className="size-4" />
+            ) : (
+              <Printer className="size-4" />
+            )}
+            <span>Print all barcodes</span>
+          </Button>
           <Button
             variant="outline"
             size="sm"
@@ -47,7 +93,10 @@ const Products = () => {
           </Button>
         </div>
       </div>
-      <ProductsTable onPrintBarcode={setPrintProduct} />
+      <ProductsTable
+        onPrintBarcode={setPrintProduct}
+        onListLoadingChange={handleListLoadingChange}
+      />
       <ProductBarcodePrintDialog
         product={printProduct}
         onClose={() => setPrintProduct(null)}

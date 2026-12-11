@@ -73,3 +73,17 @@ export async function getProductsInDisplayOrder({ activeCollection }) {
   });
   return res;
 }
+
+export async function getActiveProductsInDisplayOrder({ activeCollection }) {
+  const res = await axios({
+    method: "GET",
+    url: `${import.meta.env.VITE_BACKEND_URL}collections/${activeCollection}/products`,
+    params: {
+      page: -1,
+      status: "active",
+      sortField: "display_position",
+      sortOrder: "asc",
+    },
+  });
+  return res;
+}

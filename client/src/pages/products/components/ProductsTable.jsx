@@ -132,7 +132,7 @@ function ProductRowActionTooltip({ label, children }) {
   );
 }
 
-const ProductsTable = ({ onPrintBarcode }) => {
+const ProductsTable = ({ onPrintBarcode, onListLoadingChange }) => {
   const [activeCollection] = useLocalStorage("activeCollection", null);
   const [paginationByCollection, setPaginationByCollection] = useLocalStorage(
     "productsListPagination",
@@ -230,6 +230,10 @@ const ProductsTable = ({ onPrintBarcode }) => {
       toast.error(productDataError.message || "Error while fetching products");
     }
   }, [productDataError]);
+
+  useEffect(() => {
+    onListLoadingChange?.(isProductDataLoading);
+  }, [isProductDataLoading, onListLoadingChange]);
 
   return (
     <>
