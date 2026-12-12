@@ -117,7 +117,7 @@ describe("Products page", () => {
     );
   });
 
-  it("prints an A4 sheet of active products that have a barcode, including Labour", async () => {
+  it("opens the A4 layout dialog and prints active products (including Labour) with the selected layout", async () => {
     const user = userEvent.setup();
     getActiveProductsInDisplayOrder.mockResolvedValue({
       data: {
@@ -136,6 +136,13 @@ describe("Products page", () => {
     });
 
     await user.click(screen.getByRole("button", { name: /Print all barcodes/i }));
+    await waitFor(() => {
+      expect(screen.getByRole("dialog", { name: /Print all barcodes/i })).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole("combobox", { name: /sheet layout/i }));
+    await user.click(await screen.findByRole("option", { name: /landscape · 4×7 grid/i }));
+    await user.click(screen.getByRole("button", { name: /^print$/i }));
 
     await waitFor(() => {
       expect(getActiveProductsInDisplayOrder).toHaveBeenCalledWith({ activeCollection: "col-1" });
@@ -145,6 +152,42 @@ describe("Products page", () => {
         { product_name: "Firkee", barcode: "AB12CD34", is_labour: false },
         { product_name: "Labour line", barcode: "LB12CD34", is_labour: true },
       ],
+      collectionName: "",
+      layout: "landscape-4x7",
+    });
+  });
+
+  it("passes the active collection name when collectionsOptions is cached", async () => {
+    const user = userEvent.setup();
+    getActiveProductsInDisplayOrder.mockResolvedValue({
+      data: {
+        products: [{ product_name: "Firkee", barcode: "AB12CD34", is_labour: false }],
+      },
+    });
+
+    const { queryClient } = renderWithProviders(<Products />, { route: "/products" });
+    queryClient.setQueryData(["collectionsOptions"], [
+      { value: "col-1", label: "2026 Season" },
+    ]);
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /Print all barcodes/i })).toBeEnabled();
+    });
+
+    await user.click(screen.getByRole("button", { name: /Print all barcodes/i }));
+    await waitFor(() => {
+      expect(screen.getByRole("dialog", { name: /Print all barcodes/i })).toBeInTheDocument();
+    });
+    expect(screen.getByText("2026 Season")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /^print$/i }));
+
+    await waitFor(() => {
+      expect(printProductBarcodeA4Sheet).toHaveBeenCalledWith({
+        products: [{ product_name: "Firkee", barcode: "AB12CD34", is_labour: false }],
+        collectionName: "2026 Season",
+        layout: "zoned-counter-mat",
+      });
     });
   });
 
@@ -163,6 +206,10 @@ describe("Products page", () => {
     });
 
     await user.click(screen.getByRole("button", { name: /Print all barcodes/i }));
+    await waitFor(() => {
+      expect(screen.getByRole("dialog", { name: /Print all barcodes/i })).toBeInTheDocument();
+    });
+    await user.click(screen.getByRole("button", { name: /^print$/i }));
 
     await waitFor(() => {
       expect(toastInfo).toHaveBeenCalledWith("No active products with a barcode to print.");

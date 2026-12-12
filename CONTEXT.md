@@ -48,6 +48,10 @@ _Avoid_: clear barcode, reset barcode, a Product barcode
 The adhesive physical tag printed for a Product, carrying its Product barcode and product name.
 _Avoid_: barcode label, receipt slip, order QR code
 
+**Product barcode sheet**:
+An A4 sheet listing active Products in one collection in display order alongside their Product barcodes and the Empty lines barcode, kept at the billing counter for scanning instead of physical Product stickers.
+_Avoid_: Product sticker, sticker sheet, Products report
+
 **Inactive product**:
 A product the operator has turned off. It stays listed: the products list opens on active products, with a status control for inactive products and for all products. It is not available for a new choice on an Order, a Bill, or stock-in, and a new collection leaves it out.
 _Avoid_: deleted, the unused delete flag

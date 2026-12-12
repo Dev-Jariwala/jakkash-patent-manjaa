@@ -1,6 +1,8 @@
 import { useCallback, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import ProductsTable from "./components/ProductsTable";
 import ProductBarcodePrintDialog from "./components/ProductBarcodePrintDialog";
+import ProductBarcodeA4PrintDialog from "./components/ProductBarcodeA4PrintDialog";
 import BreadCrum from "@/components/breadcrum/BreadCrum";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
@@ -15,15 +17,26 @@ import { printProductBarcodeA4Sheet } from "./printProductBarcodeA4Sheet";
 const Products = () => {
   const navigate = useNavigate();
   const [printProduct, setPrintProduct] = useState(null);
+  const [isA4DialogOpen, setIsA4DialogOpen] = useState(false);
   const [activeCollection] = useLocalStorage("activeCollection", null);
   const [isListLoading, setIsListLoading] = useState(true);
   const [isPrintingAllBarcodes, setIsPrintingAllBarcodes] = useState(false);
+  const { data: collectionsOptions } = useQuery({
+    queryKey: ["collectionsOptions"],
+    queryFn: async () => [],
+    enabled: false,
+  });
+
+  const activeCollectionName =
+    (Array.isArray(collectionsOptions)
+      ? collectionsOptions.find((c) => c?.value === activeCollection)?.label
+      : "") ?? "";
 
   const handleListLoadingChange = useCallback((loading) => {
     setIsListLoading(Boolean(loading));
   }, []);
 
-  const handlePrintAllBarcodes = async () => {
+  const handlePrintAllBarcodes = async (layout) => {
     if (!activeCollection || isListLoading || isPrintingAllBarcodes) {
       return;
     }
@@ -35,7 +48,12 @@ const Products = () => {
         toast.info("No active products with a barcode to print.");
         return;
       }
-      printProductBarcodeA4Sheet({ products: withBarcode });
+      printProductBarcodeA4Sheet({
+        products: withBarcode,
+        collectionName: activeCollectionName,
+        layout,
+      });
+      setIsA4DialogOpen(false);
     } catch (error) {
       toast.error(error?.message || "Could not load products for printing.");
     } finally {
@@ -60,7 +78,7 @@ const Products = () => {
             size="sm"
             className="gap-2"
             disabled={!activeCollection || isListLoading || isPrintingAllBarcodes}
-            onClick={handlePrintAllBarcodes}
+            onClick={() => setIsA4DialogOpen(true)}
           >
             {isPrintingAllBarcodes ? (
               <Spinner className="size-4" />
@@ -100,6 +118,13 @@ const Products = () => {
       <ProductBarcodePrintDialog
         product={printProduct}
         onClose={() => setPrintProduct(null)}
+      />
+      <ProductBarcodeA4PrintDialog
+        open={isA4DialogOpen}
+        collectionName={activeCollectionName}
+        isPrinting={isPrintingAllBarcodes}
+        onPrint={handlePrintAllBarcodes}
+        onClose={() => setIsA4DialogOpen(false)}
       />
     </div>
   );
