@@ -404,6 +404,437 @@ describe("updateClient", () => {
   });
 });
 
+describe("receiver name follows client on updateClient", () => {
+  it("sets the receiver name on every bill for that mobile across collections when the name changes", async () => {
+    const world = createClientMaintenanceWorld();
+    const collectionA = randomUUID();
+    const collectionB = randomUUID();
+    await createClient(world.deps, validCreatePayload({ mobile: "9000000200" }));
+
+    const billA = world.seedBill({
+      collection_id: collectionA,
+      receiver_mobile: "9000000200",
+      receiver_name: "Old Name",
+    });
+    const billB = world.seedBill({
+      collection_id: collectionB,
+      receiver_mobile: "9000000200",
+      receiver_name: "Old Name",
+    });
+
+    await updateClient(
+      world.deps,
+      "9000000200",
+      validUpdatePayload({ name: "New Name" })
+    );
+
+    assert.equal(billA.receiver_name, "New Name");
+    assert.equal(billB.receiver_name, "New Name");
+    assert.equal(world.clientsByMobile.get("9000000200").name, "New Name");
+  });
+
+  it("leaves bills for a different mobile unchanged", async () => {
+    const world = createClientMaintenanceWorld();
+    await createClient(world.deps, validCreatePayload({ mobile: "9000000201" }));
+    await createClient(world.deps, validCreatePayload({ mobile: "9000000202", name: "Other Client" }));
+
+    const renamedClientsBill = world.seedBill({
+      collection_id: randomUUID(),
+      receiver_mobile: "9000000201",
+      receiver_name: "Old Name",
+    });
+    const otherBill = world.seedBill({
+      collection_id: randomUUID(),
+      receiver_mobile: "9000000202",
+      receiver_name: "Other Client",
+    });
+
+    await updateClient(
+      world.deps,
+      "9000000201",
+      validUpdatePayload({ name: "New Name" })
+    );
+
+    assert.equal(renamedClientsBill.receiver_name, "New Name");
+    assert.equal(otherBill.receiver_name, "Other Client");
+  });
+
+  it("keeps copied address, GST, and contacts on each bill when only the name changes", async () => {
+    const world = createClientMaintenanceWorld();
+    const gst = world.validGst;
+    await createClient(
+      world.deps,
+      validCreatePayload({ mobile: "9000000203", gst_number: gst })
+    );
+
+    const billOne = world.seedBill({
+      collection_id: randomUUID(),
+      receiver_mobile: "9000000203",
+      receiver_name: "Old Name",
+      receiver_address: "First copied address",
+      receiver_gst_number: gst,
+      receiver_contact_person: "First contact",
+      receiver_contact_number: "9000000001",
+    });
+    const billTwo = world.seedBill({
+      collection_id: randomUUID(),
+      receiver_mobile: "9000000203",
+      receiver_name: "Old Name",
+      receiver_address: "Second copied address",
+      receiver_gst_number: "N/A",
+      receiver_contact_person: "Second contact",
+      receiver_contact_number: "9000000002",
+    });
+
+    await updateClient(
+      world.deps,
+      "9000000203",
+      validUpdatePayload({
+        name: "New Name",
+        address: "Client address changed",
+        gst_not_applicable: true,
+        contact_person: "New contact",
+        contact_number: "9111111111",
+      })
+    );
+
+    assert.equal(billOne.receiver_name, "New Name");
+    assert.equal(billOne.receiver_address, "First copied address");
+    assert.equal(billOne.receiver_gst_number, gst);
+    assert.equal(billOne.receiver_contact_person, "First contact");
+    assert.equal(billOne.receiver_contact_number, "9000000001");
+
+    assert.equal(billTwo.receiver_name, "New Name");
+    assert.equal(billTwo.receiver_address, "Second copied address");
+    assert.equal(billTwo.receiver_gst_number, "N/A");
+    assert.equal(billTwo.receiver_contact_person, "Second contact");
+    assert.equal(billTwo.receiver_contact_number, "9000000002");
+  });
+
+  it("still renames bills when the client no longer has a GST number", async () => {
+    const world = createClientMaintenanceWorld();
+    const gst = world.validGst;
+    await createClient(
+      world.deps,
+      validCreatePayload({ mobile: "9000000204", gst_number: gst })
+    );
+    const bill = world.seedBill({
+      collection_id: randomUUID(),
+      receiver_mobile: "9000000204",
+      receiver_name: "Old Name",
+    });
+
+    await updateClient(
+      world.deps,
+      "9000000204",
+      validUpdatePayload({
+        name: "New Name",
+        gst_not_applicable: false,
+        gst_number: "",
+      })
+    );
+
+    assert.equal(bill.receiver_name, "New Name");
+  });
+
+  it("leaves every bill alone when the name is unchanged", async () => {
+    const world = createClientMaintenanceWorld();
+    await createClient(world.deps, validCreatePayload({ mobile: "9000000205" }));
+    const bill = world.seedBill({
+      collection_id: randomUUID(),
+      receiver_mobile: "9000000205",
+      receiver_name: "Acme Traders",
+    });
+
+    await updateClient(
+      world.deps,
+      "9000000205",
+      validUpdatePayload({
+        name: "Acme Traders",
+        address: "New street",
+        contact_person: "Ravi",
+      })
+    );
+
+    assert.equal(bill.receiver_name, "Acme Traders");
+    assert.equal(world.clientsByMobile.get("9000000205").address, "New street");
+  });
+
+  it("does not update bills when the saved name only trims whitespace", async () => {
+    const world = createClientMaintenanceWorld();
+    await createClient(world.deps, validCreatePayload({ mobile: "9000000206", name: "Acme Traders" }));
+    const bill = world.seedBill({
+      collection_id: randomUUID(),
+      receiver_mobile: "9000000206",
+      receiver_name: "Acme Traders",
+    });
+
+    await updateClient(
+      world.deps,
+      "9000000206",
+      validUpdatePayload({ name: "  Acme Traders  " })
+    );
+
+    assert.equal(bill.receiver_name, "Acme Traders");
+    assert.equal(world.clientsByMobile.get("9000000206").name, "Acme Traders");
+  });
+
+  it("updates bills when the name differs only by capital letters", async () => {
+    const world = createClientMaintenanceWorld();
+    await createClient(world.deps, validCreatePayload({ mobile: "9000000207", name: "Priya" }));
+    const bill = world.seedBill({
+      collection_id: randomUUID(),
+      receiver_mobile: "9000000207",
+      receiver_name: "Priya",
+    });
+
+    await updateClient(
+      world.deps,
+      "9000000207",
+      validUpdatePayload({ name: "PRIYA" })
+    );
+
+    assert.equal(bill.receiver_name, "PRIYA");
+  });
+
+  it("does not update bills when adding a new client", async () => {
+    const world = createClientMaintenanceWorld();
+    const bill = world.seedBill({
+      collection_id: randomUUID(),
+      receiver_mobile: "9000000208",
+      receiver_name: "Unrelated",
+    });
+
+    await createClient(world.deps, validCreatePayload({ mobile: "9000000209" }));
+
+    assert.equal(bill.receiver_name, "Unrelated");
+  });
+
+  it("does not save the client name when renaming bills fails", async () => {
+    const world = createClientMaintenanceWorld();
+    await createClient(world.deps, validCreatePayload({ mobile: "9000000210" }));
+    world.seedBill({
+      collection_id: randomUUID(),
+      receiver_mobile: "9000000210",
+      receiver_name: "Old Name",
+    });
+    world.deps.__failBillReceiverRename = true;
+
+    await assert.rejects(
+      () =>
+        updateClient(
+          world.deps,
+          "9000000210",
+          validUpdatePayload({ name: "New Name" })
+        ),
+      /bill receiver rename failed/
+    );
+
+    assert.equal(world.clientsByMobile.get("9000000210").name, "Acme Traders");
+    assert.equal(world.bills[0].receiver_name, "Old Name");
+  });
+});
+
+describe("receiver name follows client on applyBillCreateClientSync", () => {
+  it("sets the receiver name on every bill for that mobile across collections when the order save types a different name", async () => {
+    const world = createClientMaintenanceWorld();
+    const collectionA = randomUUID();
+    const collectionB = randomUUID();
+    await createClient(
+      world.deps,
+      validCreatePayload({ mobile: "9000000300", name: "Old Name" })
+    );
+
+    const billA = world.seedBill({
+      collection_id: collectionA,
+      receiver_mobile: "9000000300",
+      receiver_name: "Old Name",
+    });
+    const billB = world.seedBill({
+      collection_id: collectionB,
+      receiver_mobile: "9000000300",
+      receiver_name: "Old Name",
+    });
+
+    await applyBillCreateClientSync(world.deps, {
+      mobile: "9000000300",
+      name: "New Name",
+      address: "Order address",
+    });
+
+    assert.equal(billA.receiver_name, "New Name");
+    assert.equal(billB.receiver_name, "New Name");
+    assert.equal(world.clientsByMobile.get("9000000300").name, "New Name");
+  });
+
+  it("keeps copied address, GST, and contacts on each bill when only the name changes", async () => {
+    const world = createClientMaintenanceWorld();
+    const gst = world.validGst;
+    await createClient(
+      world.deps,
+      validCreatePayload({ mobile: "9000000301", name: "Old Name", gst_number: gst })
+    );
+
+    const billOne = world.seedBill({
+      collection_id: randomUUID(),
+      receiver_mobile: "9000000301",
+      receiver_name: "Old Name",
+      receiver_address: "First copied address",
+      receiver_gst_number: gst,
+      receiver_contact_person: "First contact",
+      receiver_contact_number: "9000000001",
+    });
+    const billTwo = world.seedBill({
+      collection_id: randomUUID(),
+      receiver_mobile: "9000000301",
+      receiver_name: "Old Name",
+      receiver_address: "Second copied address",
+      receiver_gst_number: "N/A",
+      receiver_contact_person: "Second contact",
+      receiver_contact_number: "9000000002",
+    });
+
+    await applyBillCreateClientSync(world.deps, {
+      mobile: "9000000301",
+      name: "New Name",
+      address: "Typed on order",
+    });
+
+    assert.equal(billOne.receiver_name, "New Name");
+    assert.equal(billOne.receiver_address, "First copied address");
+    assert.equal(billOne.receiver_gst_number, gst);
+    assert.equal(billOne.receiver_contact_person, "First contact");
+    assert.equal(billOne.receiver_contact_number, "9000000001");
+
+    assert.equal(billTwo.receiver_name, "New Name");
+    assert.equal(billTwo.receiver_address, "Second copied address");
+    assert.equal(billTwo.receiver_gst_number, "N/A");
+    assert.equal(billTwo.receiver_contact_person, "Second contact");
+    assert.equal(billTwo.receiver_contact_number, "9000000002");
+  });
+
+  it("does not save the client name when renaming bills fails", async () => {
+    const world = createClientMaintenanceWorld();
+    await createClient(
+      world.deps,
+      validCreatePayload({ mobile: "9000000302", name: "Acme Traders", address: "Ring Road" })
+    );
+    world.seedBill({
+      collection_id: randomUUID(),
+      receiver_mobile: "9000000302",
+      receiver_name: "Old Name",
+    });
+    world.deps.__failBillReceiverRename = true;
+
+    await assert.rejects(
+      () =>
+        applyBillCreateClientSync(world.deps, {
+          mobile: "9000000302",
+          name: "New Name",
+          address: "Typed on order",
+        }),
+      /bill receiver rename failed/
+    );
+
+    assert.equal(world.clientsByMobile.get("9000000302").name, "Acme Traders");
+    assert.equal(world.clientsByMobile.get("9000000302").address, "Ring Road");
+    assert.equal(world.bills[0].receiver_name, "Old Name");
+  });
+
+  it("leaves every bill alone when the order save keeps the name and only changes the address", async () => {
+    const world = createClientMaintenanceWorld();
+    await createClient(
+      world.deps,
+      validCreatePayload({ mobile: "9000000303", name: "Acme Traders", address: "Ring Road" })
+    );
+    const bill = world.seedBill({
+      collection_id: randomUUID(),
+      receiver_mobile: "9000000303",
+      receiver_name: "Acme Traders",
+    });
+
+    await applyBillCreateClientSync(world.deps, {
+      mobile: "9000000303",
+      name: "Acme Traders",
+      address: "New street from order",
+    });
+
+    assert.equal(bill.receiver_name, "Acme Traders");
+    assert.equal(world.clientsByMobile.get("9000000303").address, "New street from order");
+  });
+
+  it("leaves every bill alone when the order save omits the name", async () => {
+    const world = createClientMaintenanceWorld();
+    await createClient(
+      world.deps,
+      validCreatePayload({ mobile: "9000000304", name: "Acme Traders" })
+    );
+    const bill = world.seedBill({
+      collection_id: randomUUID(),
+      receiver_mobile: "9000000304",
+      receiver_name: "Acme Traders",
+    });
+
+    await applyBillCreateClientSync(world.deps, {
+      mobile: "9000000304",
+      address: "Only address on order",
+    });
+
+    assert.equal(bill.receiver_name, "Acme Traders");
+    assert.equal(world.clientsByMobile.get("9000000304").name, "Acme Traders");
+    assert.equal(world.clientsByMobile.get("9000000304").address, "Only address on order");
+  });
+
+  it("does not update bills when the order save is for a new mobile", async () => {
+    const world = createClientMaintenanceWorld();
+    const bill = world.seedBill({
+      collection_id: randomUUID(),
+      receiver_mobile: "9000000305",
+      receiver_name: "Unrelated",
+    });
+
+    await applyBillCreateClientSync(world.deps, {
+      mobile: "9000000399",
+      name: "Brand New Client",
+      address: "New shop",
+    });
+
+    assert.equal(bill.receiver_name, "Unrelated");
+    assert.equal(world.clientsByMobile.get("9000000399").name, "Brand New Client");
+  });
+
+  it("leaves stored order names unchanged while the client name changes", async () => {
+    const world = createClientMaintenanceWorld();
+    await createClient(
+      world.deps,
+      validCreatePayload({ mobile: "9000000306", name: "Old Name" })
+    );
+    world.seedBill({
+      collection_id: randomUUID(),
+      receiver_mobile: "9000000306",
+      receiver_name: "Old Name",
+    });
+    const otherOrder = world.seedOrder({
+      mobile: "9000000306",
+      name: "Other order still says this",
+    });
+    const savingOrder = world.seedOrder({
+      mobile: "9000000306",
+      name: "Name typed on the order being saved",
+    });
+
+    await applyBillCreateClientSync(world.deps, {
+      mobile: "9000000306",
+      name: "New Name",
+      address: "From this order save",
+    });
+
+    assert.equal(otherOrder.name, "Other order still says this");
+    assert.equal(savingOrder.name, "Name typed on the order being saved");
+    assert.equal(world.clientsByMobile.get("9000000306").name, "New Name");
+  });
+});
+
 describe("applyBillCreateClientSync", () => {
   it("inserts a client with an empty profile for a new mobile", async () => {
     const world = createClientMaintenanceWorld();

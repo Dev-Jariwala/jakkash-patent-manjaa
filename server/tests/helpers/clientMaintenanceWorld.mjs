@@ -12,6 +12,10 @@ export function createClientMaintenanceWorld({
 } = {}) {
   const clientsByMobile = new Map();
   const clientsByGst = new Map();
+  /** @type {Array<Record<string, unknown>>} */
+  const bills = [];
+  /** @type {Array<Record<string, unknown>>} */
+  const orders = [];
 
   const defaultStates = [
     {
@@ -135,15 +139,70 @@ export function createClientMaintenanceWorld({
       }
       return client;
     },
+
+    async updateBillReceiverNamesForMobile(mobile, receiverName) {
+      if (deps.__failBillReceiverRename) {
+        throw new Error("bill receiver rename failed");
+      }
+      for (const bill of bills) {
+        if (bill.receiver_mobile === mobile) {
+          bill.receiver_name = receiverName;
+        }
+      }
+    },
+
+    async runInTransaction(fn) {
+      const clientSnapshot = new Map(
+        [...clientsByMobile.entries()].map(([mobile, client]) => [mobile, { ...client }])
+      );
+      const billSnapshot = bills.map((bill) => ({ ...bill }));
+      try {
+        return await fn(deps);
+      } catch (error) {
+        clientsByMobile.clear();
+        for (const [mobile, client] of clientSnapshot) {
+          clientsByMobile.set(mobile, client);
+        }
+        bills.length = 0;
+        bills.push(...billSnapshot);
+        throw error;
+      }
+    },
   };
 
   return {
     deps,
     clientsByMobile,
     clientsByGst,
+    bills,
+    orders,
     stateById,
     cityById,
     validGst: VALID_GST,
+    seedOrder(order) {
+      const row = {
+        order_id: randomUUID(),
+        collection_id: randomUUID(),
+        name: "Stored order name",
+        address: "Stored order address",
+        mobile: "9000000000",
+        ...order,
+      };
+      orders.push(row);
+      return row;
+    },
+    seedBill(bill) {
+      const row = {
+        bill_id: randomUUID(),
+        receiver_address: "Old Address",
+        receiver_gst_number: "24AABCU9603R1ZM",
+        receiver_contact_person: "Contact",
+        receiver_contact_number: "9111111111",
+        ...bill,
+      };
+      bills.push(row);
+      return row;
+    },
   };
 }
 

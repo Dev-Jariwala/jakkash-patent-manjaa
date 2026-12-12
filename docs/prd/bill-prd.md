@@ -10,7 +10,7 @@ The shop can record an Order, and it can keep tax codes and one shop bank accoun
 
 Add a Bills screen for the collection that is open. The operator can list bills, add a bill, and edit a bill. A bill is typed in directly. It is not created from an Order, it does not change stock, and it has no retail or wholesale split.
 
-The bill number is three boxes typed by hand and stored as one value. The receiver is a client who has a GST number. The bill keeps a copy of that client's name, address, GST number, contact person, and contact number. Each line is a product and a tax code. The rate starts as the wholesale price and can be changed. Choosing a tax code fills CGST and SGST and sets IGST to 0, and those percents can be changed within the shapes below. A Bill has no discount; tax is charged on the full Price. See the Remove Bill discount PRD for those rules. The four bank values are copied onto the bill, hidden on the screen, and left alone on later edits. The screen says Bill, never Invoice.
+The bill number is three boxes typed by hand and stored as one value. The receiver is a client who has a GST number. The bill keeps the client's current name on the receiver (by mobile link) and a copy of address, GST number, contact person, and contact number from when that client was chosen. Each line is a product and a tax code. The rate starts as the wholesale price and can be changed. Choosing a tax code fills CGST and SGST and sets IGST to 0, and those percents can be changed within the shapes below. A Bill has no discount; tax is charged on the full Price. See the Remove Bill discount PRD for those rules. The four bank values are copied onto the bill, hidden on the screen, and left alone on later edits. The screen says Bill, never Invoice.
 
 PDF preview, WhatsApp, search, export, and delete are not part of this work.
 
@@ -22,7 +22,7 @@ PDF preview, WhatsApp, search, export, and delete are not part of this work.
 4. As an operator, I want the list to show bills for the collection I have open, so that I see the bills for the products I am working in.
 5. As an operator, I want a bill from another collection to stay off this list, so that collections do not mix.
 6. As an operator, I want each row to show the bill number, the date, the receiver name, and the total bill, so that I can find a bill without opening it.
-7. As an operator, I want the receiver name on the row to be the name copied onto the bill, so that a later rename of the client does not change the list.
+7. As an operator, I want the receiver name on the row to match the name stored on the bill, so that after I rename the client the list shows the current name.
 8. As an operator, I want the newest bill date first, so that the bill I just raised is at the top.
 9. As an operator, I want two bills on the same date to show the one I saved later first, so that the order is stable.
 10. As an operator, I want an empty list to be a normal empty screen, so that a collection with no bills is not shown as a failure.
@@ -59,7 +59,7 @@ PDF preview, WhatsApp, search, export, and delete are not part of this work.
 41. As an operator, I want no advance, amount due, delivery, notes, firki, payment, or WhatsApp on the form, so that those stay on the Order.
 42. As an operator, I want 200 of a product at rate 220, CGST 2.5, SGST 2.5, IGST 0, and discount 0 to save price 44000, CGST 1100, SGST 1100, IGST 0, line total 46200, total value 44000, total tax 2200, and total bill 46200, so that the usual within-state bill matches the reference amounts.
 43. As an operator, I want the three parts 9, 26, and 15 to be stored as 9-26-15, so that the bill has one bill number.
-44. As an operator, I want the saved bill to keep the receiver's name, address, GST number, contact person, and contact number from the save, so that a later edit of the client does not rewrite it.
+44. As an operator, I want the saved bill to take a full receiver copy at first save, and after that to keep the receiver name that follows the client while address, GST number, contact person, and contact number stay as copied, so that a client profile edit does not rewrite those other fields.
 45. As an operator, I want the line to keep the product's name from the product record, so that a name I did not type cannot replace it.
 46. As an operator, I want the line to keep the tax code, and a copy of that code and its catalog description, so that a later catalog edit does not rewrite the line.
 47. As an operator, I want the tax code's catalog description not to appear on the form, so that Description stays the product name.
@@ -106,7 +106,7 @@ PDF preview, WhatsApp, search, export, and delete are not part of this work.
 88. As an operator, I want to change the bill number on edit when the new number is free, so that a wrong number can be corrected.
 89. As an operator, I want saving this bill's own number again to succeed, so that an unrelated edit is not treated as a duplicate of itself.
 90. As an operator, I want a number already used by a different bill to be rejected on edit, so that a correction cannot collide.
-91. As an operator, I want leaving the receiver unchanged to keep the copied name, address, GST number, contact person, and contact number after the client is renamed, so that the bill still shows who it was raised to.
+91. As an operator, I want leaving the receiver unchanged on bill edit to keep the receiver name now stored on the bill and the copied address, GST number, contact person, and contact number, so that saving the bill does not refresh fields from the client.
 92. As an operator, I want that same receiver to remain on the bill after their GST number is cleared on the client, so that the copy does not depend on the client still qualifying for the dropdown.
 93. As an operator, I want changing the receiver to replace the copy with the newly selected client, so that the bill follows the client I chose this time.
 94. As an operator, I want leaving a line's product unchanged to keep the copied product name after the product is renamed, and to store the rate I submitted, so that a rename does not rewrite the line and a rate edit still saves.
@@ -153,7 +153,7 @@ PDF preview, WhatsApp, search, export, and delete are not part of this work.
 - The glossary replaces the current Bill and Bill line entries and adds Bill number, Receiver, and Total bill. Bill bank block stays as it is. The context's opening sentence mentions Bills as well as Orders.
 - Bill is a GST document entered directly for one collection. It is not created from an Order, and it does not change stock. Avoid calling it an invoice or an Order.
 - Bill number is the three-part number typed for a Bill, stored as one hyphenated value, unique across the shop. Avoid calling it an invoice number, an order number, or a generated sequence.
-- Receiver is the GST client a Bill was raised to. The Bill stores that client's id and a copy of the name, address, GST number, contact person, and contact number taken when that client was chosen for the save. Avoid a live client lookup, and avoid customer.
+- Receiver is the GST client a Bill was raised to. The Bill is tied to that client by mobile. The receiver name is the client's current name after a rename; address, GST number, contact person, and contact number are copies from when that client was chosen for the save. Avoid a live client lookup for those copied fields, and avoid customer.
 - Bill line is a line on a Bill. It stores the product id, a copy of the product name, and the rate charged, plus the tax code id and a copy of the code, the tax code's description, and the CGST, SGST, and IGST percents charged. Avoid an Order line, and avoid joining the live product or tax code at display time.
 - Total bill is the amount of a Bill after the tax. Avoid total invoice, and avoid amount due.
 - Five decisions are recorded. A Bill is not an Order and does not move stock. The rejected alternatives were raising it from an Order, and reducing stock the way an Order does. The Bill copies the receiver and the line, and a line charges either the within-state pair or IGST only. The rejected alternatives were storing only the client id, joining the live catalog at display time, and applying the catalog's three-rate equality to the line. The bill number is three manual parts in one value, unique across the shop. The rejected alternatives were a generated sequence, and uniqueness per collection. A Bill has no discount and tax is on the full Price; see ADR 0021, which supersedes the earlier discount-before-tax decision. The bank block is not re-decided. It stays the copy already recorded for a future Bill, now applied by this module.

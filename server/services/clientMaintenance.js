@@ -295,7 +295,7 @@ export async function updateClient(deps, mobile, rawInput) {
     cityId: input.cityId,
   });
 
-  const client = await deps.updateClient(normalizedMobile, {
+  const clientRow = {
     name: input.name,
     address: input.address,
     pincode: input.pincode,
@@ -305,7 +305,16 @@ export async function updateClient(deps, mobile, rawInput) {
     gst_not_applicable: input.gstNotApplicable,
     contact_person: input.contactPerson,
     contact_number: input.contactNumber,
-  });
+  };
+
+  const nameChanged = existing.name !== input.name;
+
+  const client = nameChanged
+    ? await deps.runInTransaction(async (txDeps) => {
+        await txDeps.updateBillReceiverNamesForMobile(normalizedMobile, input.name);
+        return txDeps.updateClient(normalizedMobile, clientRow);
+      })
+    : await deps.updateClient(normalizedMobile, clientRow);
 
   return withLocationNames(client, state, city);
 }
@@ -332,8 +341,19 @@ export async function applyBillCreateClientSync(deps, { mobile, name, address })
   const nextAddress =
     optionalText(address, { maxLength: 255, fieldLabel: "Address" }) ?? existing.address;
 
-  return deps.updateClientNameAndAddress(existing.client_id, {
+  const nameChanged = existing.name !== nextName;
+
+  const clientUpdate = {
     name: nextName,
     address: nextAddress,
-  });
+  };
+
+  if (nameChanged) {
+    return deps.runInTransaction(async (txDeps) => {
+      await txDeps.updateBillReceiverNamesForMobile(normalizedMobile, nextName);
+      return txDeps.updateClientNameAndAddress(existing.client_id, clientUpdate);
+    });
+  }
+
+  return deps.updateClientNameAndAddress(existing.client_id, clientUpdate);
 }

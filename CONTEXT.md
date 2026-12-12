@@ -117,8 +117,8 @@ The generated third part, counted inside one collection for one bill series and 
 _Avoid_: a shop-wide sequence, and a typed number
 
 **Receiver**:
-A client with a GSTIN or GST not applicable that a Bill was raised to. A client whose GST is blank is not a Receiver. The Bill stores that client's id and a copy of the name, address, GST number (a GSTIN or the words N/A when the client is GST not applicable), contact person, and contact number taken when that client was chosen for the save.
-_Avoid_: Live client lookup, customer, any client with blank GST
+A client with a GSTIN or GST not applicable that a Bill was raised to. A client whose GST is blank is not a Receiver. The Bill is tied to that client by mobile. The receiver name on the Bill is the client's current name after a client rename; address, GST number (a GSTIN or the words N/A when the client is GST not applicable), contact person, and contact number stay copies from when that client was chosen for the save.
+_Avoid_: Live client lookup for those copied fields, customer, any client with blank GST
 
 **Tax shape**:
 A Bill's single choice of which copied rates are charged. Within state charges the copied CGST and SGST. Interstate charges the copied IGST. A new Bill opens on within state. Choosing a receiver sets tax shape from the client's state against shop state; the operator can flip the switch and that flip lasts until the receiver changes. Opening a saved Bill keeps the stored choice. A Bill with no tax shape is left as it is. The pincode and the GST number do not set it.

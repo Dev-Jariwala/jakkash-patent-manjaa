@@ -1,4 +1,4 @@
-import { query } from "../utils/query.js";
+import { query, withTransaction } from "../utils/query.js";
 
 const CLIENT_LIST_SELECT = `
   select
@@ -21,15 +21,15 @@ const CLIENT_LIST_SELECT = `
   left join cities ci on c.city_id = ci.city_id
 `;
 
-export function createClientMaintenanceDeps() {
+function createClientMaintenanceDepsFromQuery(runQuery) {
   return {
     async getClientByMobile(mobile) {
-      const [client] = await query(`select * from clients where mobile = $1`, [mobile]);
+      const [client] = await runQuery(`select * from clients where mobile = $1`, [mobile]);
       return client ?? null;
     },
 
     async getClientByGstNumber(gstNumber) {
-      const [client] = await query(
+      const [client] = await runQuery(
         `select * from clients where gst_number = $1`,
         [gstNumber]
       );
@@ -37,7 +37,7 @@ export function createClientMaintenanceDeps() {
     },
 
     async getActiveStateInIndia(stateId) {
-      const [state] = await query(
+      const [state] = await runQuery(
         `select s.state_id, s.name, s.is_active, s.country_id
          from states s
          inner join countries co on co.country_id = s.country_id
@@ -50,7 +50,7 @@ export function createClientMaintenanceDeps() {
     },
 
     async getActiveCity(cityId) {
-      const [city] = await query(
+      const [city] = await runQuery(
         `select city_id, state_id, name, is_active
          from cities
          where city_id = $1 and is_active = true`,
@@ -60,7 +60,7 @@ export function createClientMaintenanceDeps() {
     },
 
     async getStateById(stateId) {
-      const [state] = await query(
+      const [state] = await runQuery(
         `select state_id, name, is_active, country_id from states where state_id = $1`,
         [stateId]
       );
@@ -68,7 +68,7 @@ export function createClientMaintenanceDeps() {
     },
 
     async getCityById(cityId) {
-      const [city] = await query(
+      const [city] = await runQuery(
         `select city_id, state_id, name, is_active from cities where city_id = $1`,
         [cityId]
       );
@@ -76,7 +76,7 @@ export function createClientMaintenanceDeps() {
     },
 
     async insertClient(row) {
-      const [client] = await query(
+      const [client] = await runQuery(
         `insert into clients (
           name, mobile, address, pincode, state_id, city_id,
           gst_number, gst_not_applicable, contact_person, contact_number
@@ -99,7 +99,7 @@ export function createClientMaintenanceDeps() {
     },
 
     async insertBillClient(row) {
-      const [client] = await query(
+      const [client] = await runQuery(
         `insert into clients (name, mobile, address) values ($1, $2, $3) returning *`,
         [row.name, row.mobile, row.address]
       );
@@ -107,7 +107,7 @@ export function createClientMaintenanceDeps() {
     },
 
     async updateClientNameAndAddress(clientId, { name, address }) {
-      const [client] = await query(
+      const [client] = await runQuery(
         `update clients set name = $1, address = $2 where client_id = $3 returning *`,
         [name, address, clientId]
       );
@@ -115,7 +115,7 @@ export function createClientMaintenanceDeps() {
     },
 
     async updateClient(mobile, row) {
-      const [client] = await query(
+      const [client] = await runQuery(
         `update clients set
           name = $1,
           address = $2,
@@ -142,6 +142,25 @@ export function createClientMaintenanceDeps() {
         ]
       );
       return client;
+    },
+
+    async updateBillReceiverNamesForMobile(mobile, receiverName) {
+      await runQuery(
+        `update gst_bills set receiver_name = $1 where receiver_mobile = $2`,
+        [receiverName, mobile]
+      );
+    },
+  };
+}
+
+export function createClientMaintenanceDeps() {
+  const deps = createClientMaintenanceDepsFromQuery(query);
+  return {
+    ...deps,
+    async runInTransaction(fn) {
+      return withTransaction(async (txQuery) =>
+        fn(createClientMaintenanceDepsFromQuery(txQuery))
+      );
     },
   };
 }
