@@ -63,7 +63,7 @@ const styles = StyleSheet.create({
 });
 const profileField = (value) => (value == null || value === "" ? "" : String(value));
 
-const ClientReportPDF = ({ client }) => {
+const ClientReportPDF = ({ client, showBillTax = false }) => {
     const {
         name = "",
         mobile = "",
@@ -990,6 +990,42 @@ const ClientReportPDF = ({ client }) => {
                                                     <Text>{invoice.total_value}</Text>
                                                 </View>
                                             </View>
+                                            {showBillTax &&
+                                                invoice.tax_rows?.map((taxRow, taxRowIndex) => (
+                                                    <View
+                                                        key={taxRowIndex}
+                                                        style={{
+                                                            ...styles.tableRow,
+                                                            borderBottom: "1px solid #ccc",
+                                                        }}
+                                                    >
+                                                        <View style={{ ...styles.tableCell, flex: 1.4 }}>
+                                                            <Text></Text>
+                                                        </View>
+                                                        <View style={{ ...styles.tableCell }}>
+                                                            <Text></Text>
+                                                        </View>
+                                                        <View
+                                                            style={{
+                                                                ...styles.tableCell,
+                                                                flex: 3,
+                                                                textAlign: "right",
+                                                                fontSize: 10,
+                                                            }}
+                                                        >
+                                                            <Text>{taxRow.label}</Text>
+                                                        </View>
+                                                        <View style={{ ...styles.tableCell, fontSize: 10 }}>
+                                                            <Text></Text>
+                                                        </View>
+                                                        <View style={{ ...styles.tableCell, fontSize: 10 }}>
+                                                            <Text></Text>
+                                                        </View>
+                                                        <View style={{ ...styles.tableCell, fontSize: 10 }}>
+                                                            <Text>{taxRow.amount}</Text>
+                                                        </View>
+                                                    </View>
+                                                ))}
                                         </View>
                                     ))}
                                 </View>

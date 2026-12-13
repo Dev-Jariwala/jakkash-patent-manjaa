@@ -2,6 +2,11 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import {
+  roundHalfUpToPaise,
+  TAX_SHAPE_INTERSTATE,
+  TAX_SHAPE_WITHIN_STATE,
+} from "../services/bill.js";
+import {
   assembleClientReport,
   formatClientReportBillDate,
 } from "../services/clientReportAssembly.js";
@@ -21,12 +26,30 @@ function wholesaleOrder(lines) {
   };
 }
 
-function taxInvoice({ bill_number = "A-26-1", bill_date = "2026-01-15", total_value, lines }) {
+function taxInvoice({
+  bill_number = "A-26-1",
+  bill_date = "2026-01-15",
+  total_value,
+  total_bill,
+  tax_shape = TAX_SHAPE_WITHIN_STATE,
+  lines,
+}) {
   return {
     bill_number,
     bill_date,
     total_value,
+    total_bill: total_bill ?? total_value,
+    tax_shape,
     lines,
+  };
+}
+
+function billLine(overrides) {
+  return {
+    cgst_amount: 0,
+    sgst_amount: 0,
+    igst_amount: 0,
+    ...overrides,
   };
 }
 
@@ -489,32 +512,396 @@ describe("assembleClientReport", () => {
     assert.equal(result.product_rows[0].totalSales, 300);
   });
 
-  it("omits tax and total bill amounts from the assembly output", () => {
+  it("builds within-state tax rows for the checkable 10-and-4 example", () => {
     const result = assembleClientReport({
-      orders: [wholesaleOrder([{ product_id: productA, product_name: "Thread", quantity: 10, price: 100 }])],
+      orders: [
+        wholesaleOrder([
+          { product_id: productA, product_name: "Red manja 60m", quantity: 10, price: 100 },
+        ]),
+      ],
       taxInvoices: [
         taxInvoice({
           total_value: 400,
+          total_bill: 472,
           lines: [
-            {
+            billLine({
+              product_id: productA,
+              product_name: "Red manja",
+              current_product_name: "Red manja 60m",
+              quantity: 4,
+              rate: 100,
+              price: 400,
+              cgst_amount: 36,
+              sgst_amount: 36,
+            }),
+          ],
+        }),
+      ],
+    });
+
+    assert.equal(result.product_rows[0].quantity, 14);
+    assert.equal(result.product_rows[0].totalSales, 1400);
+    assert.deepEqual(result.tax_invoices[0].tax_rows, [
+      { label: "CGST", amount: 36 },
+      { label: "SGST", amount: 36 },
+      { label: "Total bill", amount: 472 },
+    ]);
+    assert.equal(
+      result.tax_invoices[0].tax_rows.some((row) => row.label === "IGST"),
+      false
+    );
+  });
+
+  it("shows CGST and SGST at zero for a within-state bill with no charged tax", () => {
+    const result = assembleClientReport({
+      taxInvoices: [
+        taxInvoice({
+          total_value: 100,
+          total_bill: 100,
+          lines: [
+            billLine({
+              product_id: productA,
+              product_name: "Thread",
+              current_product_name: "Thread",
+              quantity: 1,
+              rate: 100,
+              price: 100,
+              cgst_amount: 0,
+              sgst_amount: 0,
+            }),
+          ],
+        }),
+      ],
+    });
+
+    assert.deepEqual(result.tax_invoices[0].tax_rows, [
+      { label: "CGST", amount: 0 },
+      { label: "SGST", amount: 0 },
+      { label: "Total bill", amount: 100 },
+    ]);
+  });
+
+  it("keeps paise on stored within-state tax amounts", () => {
+    const result = assembleClientReport({
+      taxInvoices: [
+        taxInvoice({
+          total_value: 100.5,
+          total_bill: 105.55,
+          lines: [
+            billLine({
+              product_id: productA,
+              product_name: "Thread",
+              current_product_name: "Thread",
+              quantity: 1,
+              rate: 100.5,
+              price: 100.5,
+              cgst_amount: 2.51,
+              sgst_amount: 2.54,
+            }),
+          ],
+        }),
+      ],
+    });
+
+    assert.deepEqual(result.tax_invoices[0].tax_rows, [
+      { label: "CGST", amount: 2.51 },
+      { label: "SGST", amount: 2.54 },
+      { label: "Total bill", amount: 105.55 },
+    ]);
+    assert.equal(result.product_rows[0].totalSales, 100.5);
+  });
+
+  it("uses the stored total bill, not taxable value plus tax summed again", () => {
+    const result = assembleClientReport({
+      taxInvoices: [
+        taxInvoice({
+          total_value: 400,
+          total_bill: 470,
+          lines: [
+            billLine({
               product_id: productA,
               product_name: "Thread",
               current_product_name: "Thread",
               quantity: 4,
               rate: 100,
               price: 400,
-            },
+              cgst_amount: 36,
+              sgst_amount: 36,
+            }),
           ],
         }),
       ],
     });
 
-    const serialized = JSON.stringify(result);
-    assert.equal(result.product_rows[0].quantity, 14);
-    assert.equal(result.product_rows[0].totalSales, 1400);
-    assert.equal(/\b72\b/.test(serialized), false);
-    assert.equal(/\b472\b/.test(serialized), false);
-    assert.equal(serialized.includes("total_bill"), false);
-    assert.equal(serialized.includes("total_tax"), false);
+    assert.equal(result.tax_invoices[0].tax_rows[2].amount, 470);
+  });
+
+  it("builds interstate tax rows and omits CGST and SGST even when stored", () => {
+    const result = assembleClientReport({
+      taxInvoices: [
+        taxInvoice({
+          tax_shape: TAX_SHAPE_INTERSTATE,
+          total_value: 1000,
+          total_bill: 1180,
+          lines: [
+            billLine({
+              product_id: productA,
+              product_name: "Thread",
+              current_product_name: "Thread",
+              quantity: 10,
+              rate: 100,
+              price: 1000,
+              cgst_amount: 99,
+              sgst_amount: 99,
+              igst_amount: 180,
+            }),
+          ],
+        }),
+      ],
+    });
+
+    assert.deepEqual(result.tax_invoices[0].tax_rows, [
+      { label: "IGST", amount: 180 },
+      { label: "Total bill", amount: 1180 },
+    ]);
+  });
+
+  it("shows IGST at zero for an interstate bill with no charged tax", () => {
+    const result = assembleClientReport({
+      taxInvoices: [
+        taxInvoice({
+          tax_shape: TAX_SHAPE_INTERSTATE,
+          total_value: 100,
+          total_bill: 100,
+          lines: [
+            billLine({
+              product_id: productA,
+              product_name: "Thread",
+              current_product_name: "Thread",
+              quantity: 1,
+              rate: 100,
+              price: 100,
+              igst_amount: 0,
+            }),
+          ],
+        }),
+      ],
+    });
+
+    assert.deepEqual(result.tax_invoices[0].tax_rows, [
+      { label: "IGST", amount: 0 },
+      { label: "Total bill", amount: 100 },
+    ]);
+  });
+
+  it("hides IGST on a within-state bill when a stored line IGST amount is not zero", () => {
+    const result = assembleClientReport({
+      taxInvoices: [
+        taxInvoice({
+          total_value: 400,
+          total_bill: 472,
+          lines: [
+            billLine({
+              product_id: productA,
+              product_name: "Thread",
+              current_product_name: "Thread",
+              quantity: 4,
+              rate: 100,
+              price: 400,
+              cgst_amount: 36,
+              sgst_amount: 36,
+              igst_amount: 50,
+            }),
+          ],
+        }),
+      ],
+    });
+
+    assert.deepEqual(result.tax_invoices[0].tax_rows, [
+      { label: "CGST", amount: 36 },
+      { label: "SGST", amount: 36 },
+      { label: "Total bill", amount: 472 },
+    ]);
+  });
+
+  it("builds tax rows for a bill with no tax shape and one non-zero tax", () => {
+    const result = assembleClientReport({
+      taxInvoices: [
+        taxInvoice({
+          tax_shape: null,
+          total_value: 1000,
+          total_bill: 1180,
+          lines: [
+            billLine({
+              product_id: productA,
+              product_name: "Thread",
+              current_product_name: "Thread",
+              quantity: 10,
+              rate: 100,
+              price: 1000,
+              cgst_amount: 0,
+              sgst_amount: 0,
+              igst_amount: 180,
+            }),
+          ],
+        }),
+      ],
+    });
+
+    assert.deepEqual(result.tax_invoices[0].tax_rows, [
+      { label: "IGST", amount: 180 },
+      { label: "Total bill", amount: 1180 },
+    ]);
+  });
+
+  it("shows only Total bill for a bill with no tax shape and all tax amounts zero", () => {
+    const result = assembleClientReport({
+      taxInvoices: [
+        taxInvoice({
+          tax_shape: null,
+          total_value: 250,
+          total_bill: 250,
+          lines: [
+            billLine({
+              product_id: productA,
+              product_name: "Thread",
+              current_product_name: "Thread",
+              quantity: 5,
+              rate: 50,
+              price: 250,
+            }),
+          ],
+        }),
+      ],
+    });
+
+    assert.deepEqual(result.tax_invoices[0].tax_rows, [{ label: "Total bill", amount: 250 }]);
+  });
+
+  it("keeps each bill's tax rows independent when shapes differ on one report", () => {
+    const result = assembleClientReport({
+      orders: [wholesaleOrder([{ product_id: productA, product_name: "Thread", quantity: 2, price: 100 }])],
+      taxInvoices: [
+        taxInvoice({
+          bill_number: "A-26-2",
+          bill_date: "2026-01-16",
+          tax_shape: TAX_SHAPE_INTERSTATE,
+          total_value: 300,
+          total_bill: 354,
+          lines: [
+            billLine({
+              product_id: productA,
+              product_name: "Thread",
+              current_product_name: "Thread",
+              quantity: 3,
+              rate: 100,
+              price: 300,
+              igst_amount: 54,
+            }),
+          ],
+        }),
+        taxInvoice({
+          bill_number: "A-26-1",
+          bill_date: "2026-01-15",
+          tax_shape: TAX_SHAPE_WITHIN_STATE,
+          total_value: 400,
+          total_bill: 472,
+          lines: [
+            billLine({
+              product_id: productA,
+              product_name: "Thread",
+              current_product_name: "Thread",
+              quantity: 4,
+              rate: 100,
+              price: 400,
+              cgst_amount: 36,
+              sgst_amount: 36,
+            }),
+          ],
+        }),
+      ],
+    });
+
+    assert.equal(result.product_rows[0].quantity, 9);
+    assert.equal(result.product_rows[0].totalSales, 900);
+    assert.equal(result.tax_invoices[0].bill_number, "A-26-1");
+    assert.deepEqual(result.tax_invoices[0].tax_rows, [
+      { label: "CGST", amount: 36 },
+      { label: "SGST", amount: 36 },
+      { label: "Total bill", amount: 472 },
+    ]);
+    assert.equal(result.tax_invoices[1].bill_number, "A-26-2");
+    assert.deepEqual(result.tax_invoices[1].tax_rows, [
+      { label: "IGST", amount: 54 },
+      { label: "Total bill", amount: 354 },
+    ]);
+    assert.equal(Object.keys(result).sort().join(","), "product_rows,tax_invoices");
+  });
+
+  it("rounds multi-line CGST to paise once after summing stored line amounts", () => {
+    const result = assembleClientReport({
+      taxInvoices: [
+        taxInvoice({
+          total_value: 200,
+          total_bill: 200.3,
+          lines: [
+            billLine({
+              product_id: productA,
+              product_name: "Thread",
+              current_product_name: "Thread",
+              quantity: 1,
+              rate: 100,
+              price: 100,
+              cgst_amount: 0.1,
+              sgst_amount: 0,
+            }),
+            billLine({
+              product_id: productB,
+              product_name: "Other",
+              current_product_name: "Other",
+              quantity: 1,
+              rate: 100,
+              price: 100,
+              cgst_amount: 0.2,
+              sgst_amount: 0,
+            }),
+          ],
+        }),
+      ],
+    });
+
+    const cgstRow = result.tax_invoices[0].tax_rows.find((row) => row.label === "CGST");
+    assert.equal(cgstRow.amount, 0.3);
+    assert.equal(cgstRow.amount, roundHalfUpToPaise(0.1 + 0.2));
+    assert.notEqual(0.1 + 0.2, 0.3);
+  });
+
+  it("keeps paise on stored interstate IGST amounts", () => {
+    const result = assembleClientReport({
+      taxInvoices: [
+        taxInvoice({
+          tax_shape: TAX_SHAPE_INTERSTATE,
+          total_value: 100.25,
+          total_bill: 118.29,
+          lines: [
+            billLine({
+              product_id: productA,
+              product_name: "Thread",
+              current_product_name: "Thread",
+              quantity: 1,
+              rate: 100.25,
+              price: 100.25,
+              igst_amount: 18.04,
+            }),
+          ],
+        }),
+      ],
+    });
+
+    assert.deepEqual(result.tax_invoices[0].tax_rows, [
+      { label: "IGST", amount: 18.04 },
+      { label: "Total bill", amount: 118.29 },
+    ]);
+    assert.equal(result.product_rows[0].totalSales, 100.25);
   });
 });

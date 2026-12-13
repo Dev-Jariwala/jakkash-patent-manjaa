@@ -186,9 +186,18 @@ function buildGraphApiUrl(config, path) {
   return `https://graph.facebook.com/${config.apiVersion}/${path}`;
 }
 
+/**
+ * Name placed in the Order Delivery Template and Pickup message body parameters.
+ * Blank characters at the start and end only are removed; the stored Order name is not written back.
+ */
+function orderNameForWhatsAppTemplate(name) {
+  const trimmed = String(name ?? "").trim();
+  return trimmed === "" ? "Customer" : trimmed;
+}
+
 function buildTemplateBodyParameters(bill) {
   return [
-    { type: "text", text: String(bill?.name ?? "Customer") },
+    { type: "text", text: orderNameForWhatsAppTemplate(bill?.name) },
     { type: "text", text: String(bill?.order_no ?? bill?.bill_no ?? "") },
   ];
 }

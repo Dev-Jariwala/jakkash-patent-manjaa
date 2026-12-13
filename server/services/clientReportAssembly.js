@@ -1,5 +1,10 @@
 import { normalizeBillCalendarDate } from "../utils/billCalendarDate.js";
-import { roundHalfUpToPaise, splitBillNumber } from "./bill.js";
+import {
+  roundHalfUpToPaise,
+  splitBillNumber,
+  TAX_SHAPE_INTERSTATE,
+  TAX_SHAPE_WITHIN_STATE,
+} from "./bill.js";
 
 function rateKey(rate) {
   return roundHalfUpToPaise(Number(rate));
@@ -26,7 +31,58 @@ function normalizeLines(lines) {
     quantity: Number(line.quantity),
     rate: Number(line.rate),
     price: Number(line.price),
+    cgst_amount: Number(line.cgst_amount) || 0,
+    sgst_amount: Number(line.sgst_amount) || 0,
+    igst_amount: Number(line.igst_amount) || 0,
   }));
+}
+
+function sumLineTaxAmount(lines, field) {
+  const sum = (lines ?? []).reduce(
+    (acc, line) => acc + (Number(line[field]) || 0),
+    0
+  );
+  return roundHalfUpToPaise(sum);
+}
+
+function clientReportTaxRow(label, amount) {
+  return { label, amount: Number(amount) || 0 };
+}
+
+export function buildClientReportBillTaxRows({ tax_shape, total_bill, lines }) {
+  const normalizedLines = lines ?? [];
+  const cgst = sumLineTaxAmount(normalizedLines, "cgst_amount");
+  const sgst = sumLineTaxAmount(normalizedLines, "sgst_amount");
+  const igst = sumLineTaxAmount(normalizedLines, "igst_amount");
+  const totalBill = Number(total_bill) || 0;
+
+  if (tax_shape === TAX_SHAPE_WITHIN_STATE) {
+    return [
+      clientReportTaxRow("CGST", cgst),
+      clientReportTaxRow("SGST", sgst),
+      clientReportTaxRow("Total bill", totalBill),
+    ];
+  }
+
+  if (tax_shape === TAX_SHAPE_INTERSTATE) {
+    return [
+      clientReportTaxRow("IGST", igst),
+      clientReportTaxRow("Total bill", totalBill),
+    ];
+  }
+
+  const rows = [];
+  if (cgst !== 0) {
+    rows.push(clientReportTaxRow("CGST", cgst));
+  }
+  if (sgst !== 0) {
+    rows.push(clientReportTaxRow("SGST", sgst));
+  }
+  if (igst !== 0) {
+    rows.push(clientReportTaxRow("IGST", igst));
+  }
+  rows.push(clientReportTaxRow("Total bill", totalBill));
+  return rows;
 }
 
 function buildProductRowsFromOrders(orders) {
@@ -154,12 +210,26 @@ function mapTaxInvoicesForPayload(rawInvoices) {
   return (rawInvoices ?? []).map((invoice) => {
     const lines = normalizeLines(invoice.lines);
     const totalFirki = lines.reduce((sum, line) => sum + line.quantity, 0);
+    const rawTaxShape = invoice.tax_shape;
+    const taxShape =
+      rawTaxShape === null ||
+      rawTaxShape === undefined ||
+      String(rawTaxShape).trim() === ""
+        ? null
+        : String(rawTaxShape);
     return {
       bill_number: invoice.bill_number,
       bill_date: normalizeBillCalendarDate(invoice.bill_date),
       bill_date_display: formatClientReportBillDate(invoice.bill_date),
       total_value: Number(invoice.total_value),
+      total_bill: Number(invoice.total_bill) || 0,
+      tax_shape: taxShape,
       total_firki: totalFirki,
+      tax_rows: buildClientReportBillTaxRows({
+        tax_shape: taxShape,
+        total_bill: invoice.total_bill,
+        lines,
+      }),
       lines: lines.map((line) => ({
         product_id: line.product_id,
         product_name: line.product_name,

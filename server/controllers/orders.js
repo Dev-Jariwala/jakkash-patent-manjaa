@@ -818,6 +818,8 @@ export const getWholeSaleOrdersByMobile = async (req, res) => {
         b.bill_number,
         b.bill_date,
         b.total_value,
+        b.total_bill,
+        b.tax_shape,
         COALESCE(
           json_agg(
             json_build_object(
@@ -826,7 +828,10 @@ export const getWholeSaleOrdersByMobile = async (req, res) => {
               'current_product_name', p.product_name,
               'quantity', bl.quantity,
               'rate', bl.rate,
-              'price', bl.price
+              'price', bl.price,
+              'cgst_amount', bl.cgst_amount,
+              'sgst_amount', bl.sgst_amount,
+              'igst_amount', bl.igst_amount
             )
             ORDER BY bl.line_order
           ) FILTER (WHERE bl.bill_line_id IS NOT NULL),
@@ -836,7 +841,7 @@ export const getWholeSaleOrdersByMobile = async (req, res) => {
       LEFT JOIN gst_bill_lines bl ON b.bill_id = bl.bill_id
       LEFT JOIN products p ON bl.product_id = p.product_id
       WHERE b.receiver_mobile = $1 AND b.collection_id = $2
-      GROUP BY b.bill_id, b.bill_number, b.bill_date, b.total_value
+      GROUP BY b.bill_id, b.bill_number, b.bill_date, b.total_value, b.total_bill, b.tax_shape
       ORDER BY b.bill_date ASC, b.bill_number ASC
     `,
       [mobile, collection_id]

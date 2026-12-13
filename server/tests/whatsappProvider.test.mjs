@@ -196,6 +196,122 @@ describe("sending a bill document", () => {
     );
   });
 
+  it("places the order name in the template body with end spaces removed", async () => {
+    const fetchImpl = createFetchStub([
+      jsonResponse({ id: "media-1" }),
+      jsonResponse({ messages: [{ id: "wamid.sent" }] }),
+    ]);
+
+    const bill = createBill({ name: "  Ramesh  ", order_no: 42 });
+
+    await sendBillDocumentOnWhatsApp({
+      pdfBuffer: Buffer.from("%PDF-1.7"),
+      filename: "order.pdf",
+      bill,
+      fetchImpl,
+    });
+
+    const body = JSON.parse(fetchImpl.calls[1].init.body).template.components.find(
+      (component) => component.type === "body"
+    );
+    assert.deepEqual(
+      body.parameters.map((parameter) => parameter.text),
+      ["Ramesh", "42"]
+    );
+    assert.equal(bill.name, "  Ramesh  ");
+  });
+
+  it("keeps a repeated space in the middle of the order name", async () => {
+    const fetchImpl = createFetchStub([
+      jsonResponse({ id: "media-1" }),
+      jsonResponse({ messages: [{ id: "wamid.sent" }] }),
+    ]);
+
+    await sendBillDocumentOnWhatsApp({
+      pdfBuffer: Buffer.from("%PDF-1.7"),
+      filename: "order.pdf",
+      bill: createBill({ name: "  Ramesh  Kumar  ", order_no: 55 }),
+      fetchImpl,
+    });
+
+    const body = JSON.parse(fetchImpl.calls[1].init.body).template.components.find(
+      (component) => component.type === "body"
+    );
+    assert.deepEqual(
+      body.parameters.map((parameter) => parameter.text),
+      ["Ramesh  Kumar", "55"]
+    );
+  });
+
+  it("trims a tab or line break at the end of the order name with surrounding spaces", async () => {
+    const fetchImpl = createFetchStub([
+      jsonResponse({ id: "media-1" }),
+      jsonResponse({ messages: [{ id: "wamid.sent" }] }),
+    ]);
+
+    await sendBillDocumentOnWhatsApp({
+      pdfBuffer: Buffer.from("%PDF-1.7"),
+      filename: "order.pdf",
+      bill: createBill({ name: " Priya \t\n", order_no: 77 }),
+      fetchImpl,
+    });
+
+    const body = JSON.parse(fetchImpl.calls[1].init.body).template.components.find(
+      (component) => component.type === "body"
+    );
+    assert.deepEqual(
+      body.parameters.map((parameter) => parameter.text),
+      ["Priya", "77"]
+    );
+  });
+
+  it("sends Customer when the order name is only spaces", async () => {
+    const fetchImpl = createFetchStub([
+      jsonResponse({ id: "media-1" }),
+      jsonResponse({ messages: [{ id: "wamid.sent" }] }),
+    ]);
+
+    await sendBillDocumentOnWhatsApp({
+      pdfBuffer: Buffer.from("%PDF-1.7"),
+      filename: "order.pdf",
+      bill: createBill({ name: "   ", order_no: 88 }),
+      fetchImpl,
+    });
+
+    const body = JSON.parse(fetchImpl.calls[1].init.body).template.components.find(
+      (component) => component.type === "body"
+    );
+    assert.deepEqual(
+      body.parameters.map((parameter) => parameter.text),
+      ["Customer", "88"]
+    );
+  });
+
+  it("sends Customer when the order name is missing", async () => {
+    const fetchImpl = createFetchStub([
+      jsonResponse({ id: "media-1" }),
+      jsonResponse({ messages: [{ id: "wamid.sent" }] }),
+    ]);
+
+    const bill = createBill({ order_no: 99 });
+    delete bill.name;
+
+    await sendBillDocumentOnWhatsApp({
+      pdfBuffer: Buffer.from("%PDF-1.7"),
+      filename: "order.pdf",
+      bill,
+      fetchImpl,
+    });
+
+    const body = JSON.parse(fetchImpl.calls[1].init.body).template.components.find(
+      (component) => component.type === "body"
+    );
+    assert.deepEqual(
+      body.parameters.map((parameter) => parameter.text),
+      ["Customer", "99"]
+    );
+  });
+
   it("never calls the provider for an unusable number", async () => {
     const fetchImpl = createFetchStub([]);
 
