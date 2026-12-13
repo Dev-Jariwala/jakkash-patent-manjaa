@@ -60,6 +60,10 @@ _Avoid_: deleted, the unused delete flag
 The sequence of every product in one collection, followed by the Order form and the products report. A product the Order form does not offer is skipped and stays in the sequence.
 _Avoid_: sort, rank, the fixed name list, and a separate retail and wholesale order
 
+**Products report**:
+Every Product in one collection, in product display order, with wholesale quantity and amount, retail quantity and amount, and totals. Wholesale quantity and amount include wholesale Order line quantity and line price and Bill line quantity and each Bill line's stored total (price plus tax on the line). Retail quantity and amount are retail Order lines only. Total quantity and total amount add wholesale and retail.
+_Avoid_: Wholesale Sales, Client report, Order report
+
 **On this order**:
 The product list for the Order being entered. It shows each line with a quantity on that Order, and a line whose quantity is being typed.
 _Avoid_: All products
@@ -143,6 +147,10 @@ _Avoid_: Report, a downloaded file, a zip, Order Delivery
 **Client report**:
 One Client's wholesale Orders and Bills in one collection, with Bill line money and the products table before tax. Bill tax and Total bill appear on a Bill only for the viewing where the operator asks for them.
 _Avoid_: A retail Order list, a reprint of the Bill, Wholesale Sales, a shop setting
+
+**Paid**:
+An Order with nothing remaining due, because the balance was folded into the advance. An Order can be Paid and not Delivered.
+_Avoid_: Delivered
 
 **Delivered**:
 The Order has been handed to the Client, and any balance due has been folded into the advance. It is not a WhatsApp send.

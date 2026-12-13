@@ -9,15 +9,13 @@ import { toast } from "react-toastify";
 import { mapProductsReportRows } from "./productsReportCsv";
 
 const headers = [
-    // { label: "Product Name", key: "product_id" },
-    { label: "Product Name", key: "product_name" },
-    { label: "Wholesale Quantity", key: "wholesale_quantity" },
-    { label: "Wholesale Amount", key: "wholesale_amount", price: true },
-    { label: "Retail Quantity", key: "retail_quantity" },
-    { label: "Retail Amount", key: "retail_amount", price: true },
-    { label: "Total Quantity", key: "total_quantity" },
-    { label: "Total Amount", key: "total_amount", price: true },
-    { label: "Barcode", key: "barcode" },
+    { label: "Product Name", key: "product_name", flex: 2.4 },
+    { label: "Wholesale\nQuantity", key: "wholesale_quantity" },
+    { label: "Wholesale\nAmount", key: "wholesale_amount", price: true },
+    { label: "Retail\nQuantity", key: "retail_quantity" },
+    { label: "Retail\nAmount", key: "retail_amount", price: true },
+    { label: "Total\nQuantity", key: "total_quantity" },
+    { label: "Total\nAmount", key: "total_amount", price: true },
 ];
 
 const ProductsReport = () => {

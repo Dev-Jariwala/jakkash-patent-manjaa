@@ -8,6 +8,16 @@ export const MARK_NOT_DELIVERED_CONFIRMATION = {
   description: "This will mark this order as not delivered.",
 };
 
+export const MARK_AS_PAID_CONFIRMATION = {
+  title: "Mark this order as paid?",
+  description: "This will mark the order as paid and delivered.",
+};
+
+export const MARK_AS_PAID_PAYMENT_ONLY_CONFIRMATION = {
+  title: "Mark this order as paid?",
+  description: "This will mark the order as paid.",
+};
+
 export function getMarkDeliveredConfirmation({ readyForPickupAt } = {}) {
   if (readyForPickupAt) {
     return {

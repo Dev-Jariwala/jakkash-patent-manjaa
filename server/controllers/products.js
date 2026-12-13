@@ -130,10 +130,22 @@ export const getProductsReport = async (req, res) => {
         SUM(CASE WHEN b.order_type = 'retail' THEN bi.quantity ELSE 0 END) as retail_quantity,
         SUM(CASE WHEN b.order_type = 'wholesale' THEN bi.quantity ELSE 0 END) as wholesale_quantity,
         SUM(CASE WHEN b.order_type = 'retail' THEN bi.quantity * bi.price ELSE 0 END) as retail_amount,
-        SUM(CASE WHEN b.order_type = 'wholesale' THEN bi.quantity * bi.price ELSE 0 END) as wholesale_amount
+        SUM(CASE WHEN b.order_type = 'wholesale' THEN bi.quantity * bi.price ELSE 0 END) as wholesale_amount,
+        COALESCE(MAX(bill_agg.bill_quantity), 0) as bill_quantity,
+        COALESCE(MAX(bill_agg.bill_amount), 0) as bill_amount
       FROM products p
       LEFT JOIN order_items bi ON p.product_id = bi.product_id
       LEFT JOIN orders b ON bi.order_id = b.order_id
+      LEFT JOIN (
+        SELECT
+          gbl.product_id,
+          SUM(gbl.quantity) AS bill_quantity,
+          SUM(gbl.line_total) AS bill_amount
+        FROM gst_bill_lines gbl
+        INNER JOIN gst_bills gb ON gbl.bill_id = gb.bill_id
+        WHERE gb.collection_id = $1
+        GROUP BY gbl.product_id
+      ) bill_agg ON p.product_id = bill_agg.product_id
       WHERE p.collection_id = $1
       GROUP BY p.product_id, p.product_name, p.barcode, p.display_position
       ORDER BY p.display_position ASC

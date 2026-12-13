@@ -36,15 +36,24 @@ const csvBarcodeCell = (barcode) => {
   return `"${escaped}"`;
 };
 
+const safeNumber = (value) => {
+  const number = Number(value ?? 0);
+  return Number.isFinite(number) ? number : 0;
+};
+
 export function mapProductsReportRows(products) {
   return (
     products?.map((product) => {
-      const wholesaleQuantity = Number(product.wholesale_quantity);
-      const retailQuantity = Number(product.retail_quantity);
-      const wholesaleAmount = Number(product.wholesale_amount);
-      const retailAmount = Number(product.retail_amount);
+      const wholesaleQuantity =
+        safeNumber(product.wholesale_quantity) + safeNumber(product.bill_quantity);
+      const wholesaleAmount =
+        safeNumber(product.wholesale_amount) + safeNumber(product.bill_amount);
+      const retailQuantity = safeNumber(product.retail_quantity);
+      const retailAmount = safeNumber(product.retail_amount);
       return {
         ...product,
+        wholesale_quantity: wholesaleQuantity,
+        wholesale_amount: wholesaleAmount,
         total_quantity: wholesaleQuantity + retailQuantity,
         total_amount: wholesaleAmount + retailAmount,
       };
@@ -54,10 +63,15 @@ export function mapProductsReportRows(products) {
 
 function cellValue(row, column) {
   if (column.key === "total_quantity") {
-    return row.total_quantity ?? Number(row.wholesale_quantity) + Number(row.retail_quantity);
+    return (
+      row.total_quantity ??
+      Number(row.wholesale_quantity) + Number(row.retail_quantity)
+    );
   }
   if (column.key === "total_amount") {
-    return row.total_amount ?? Number(row.wholesale_amount) + Number(row.retail_amount);
+    return (
+      row.total_amount ?? Number(row.wholesale_amount) + Number(row.retail_amount)
+    );
   }
   return row[column.key];
 }

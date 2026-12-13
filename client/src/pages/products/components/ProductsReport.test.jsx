@@ -57,8 +57,41 @@ describe("ProductsReport", () => {
       expect(screen.getByTestId("products-report-pdf")).toBeInTheDocument();
     });
 
-    expect(screen.getByText("Barcode")).toBeInTheDocument();
-    expect(screen.getByText("ZX98YT76")).toBeInTheDocument();
+    expect(screen.getByText("Printed row")).toBeInTheDocument();
+    expect(screen.getAllByText("Quantity")).toHaveLength(3);
+    expect(screen.getAllByText("Amount")).toHaveLength(3);
+    expect(screen.queryByText("Barcode")).not.toBeInTheDocument();
+    expect(screen.queryByText("Bill Quantity")).not.toBeInTheDocument();
+    expect(screen.queryByText("Bill Amount")).not.toBeInTheDocument();
+  });
+
+  it("folds bill lines into wholesale columns on the PDF", async () => {
+    getProductsReport.mockResolvedValue({
+      data: {
+        products: [
+          {
+            product_name: "With bill",
+            wholesale_quantity: 2,
+            wholesale_amount: 400,
+            retail_quantity: 0,
+            retail_amount: 0,
+            bill_quantity: 1,
+            bill_amount: 215.26,
+            barcode: "WB12LL34",
+          },
+        ],
+      },
+    });
+
+    renderWithProviders(<ProductsReport />, { route: "/products/report" });
+
+    await waitFor(() => {
+      expect(screen.getByTestId("products-report-pdf")).toBeInTheDocument();
+    });
+
+    expect(screen.getByText("With bill")).toBeInTheDocument();
+    expect(screen.getAllByText("3")).toHaveLength(2);
+    expect(screen.queryByText("Bill Quantity")).not.toBeInTheDocument();
   });
 
   it("shows an empty message when the report has no rows", async () => {
