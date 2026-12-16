@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   getScannedOrderDialogChoice,
+  SCANNED_ORDER_AUTO_DELIVER_TOAST,
   SCANNED_ORDER_CONTINUE_ACTION,
   SCANNED_ORDER_DIALOG_BUTTON,
 } from "./scannedOrderDialogChoice";
@@ -29,6 +30,7 @@ describe("getScannedOrderDialogChoice", () => {
         SCANNED_ORDER_DIALOG_BUTTON.MARK_AS_PAID,
       ]);
       expect(choice.showMarkReadyForPickup).toBe(false);
+      expect(choice.autoMarkDelivered).toBe(false);
       expect(choice.buttons).not.toContain(SCANNED_ORDER_DIALOG_BUTTON.MARK_AS_DELIVERED);
       expect(choice.markAsPaidOpensDeliverConfirmation).toBe(true);
       expect(choice.markAsDeliveredOpensDeliverConfirmation).toBe(false);
@@ -43,7 +45,7 @@ describe("getScannedOrderDialogChoice", () => {
     }
   });
 
-  it("offers Mark as delivered and Close when the Order is Paid and not Delivered", () => {
+  it("marks a Paid Order that is not Delivered without a button, whether or not it is Ready for pickup", () => {
     const notReady = getScannedOrderDialogChoice({
       isPaid: true,
       isDelivered: false,
@@ -56,23 +58,22 @@ describe("getScannedOrderDialogChoice", () => {
     });
 
     for (const choice of [notReady, alreadyReady]) {
-      expect(choice.title).toBe("Order paid, waiting for delivery");
-      expect(choice.description).toBe(
-        "this order is already paid. You can mark it as delivered from here."
-      );
-      expect(choice.buttons).toEqual([
-        SCANNED_ORDER_DIALOG_BUTTON.CLOSE,
-        SCANNED_ORDER_DIALOG_BUTTON.MARK_AS_DELIVERED,
-      ]);
+      expect(choice.autoMarkDelivered).toBe(true);
+      expect(choice.description).toBe(SCANNED_ORDER_AUTO_DELIVER_TOAST);
+      expect(choice.buttons).toEqual([]);
       expect(choice.showMarkReadyForPickup).toBe(false);
+      expect(choice.buttons).not.toContain(SCANNED_ORDER_DIALOG_BUTTON.MARK_AS_DELIVERED);
       expect(choice.buttons).not.toContain(SCANNED_ORDER_DIALOG_BUTTON.MARK_AS_PAID);
+      expect(choice.buttons).not.toContain(SCANNED_ORDER_DIALOG_BUTTON.CLOSE);
       expect(choice.markAsPaidOpensDeliverConfirmation).toBe(false);
-      expect(choice.markAsDeliveredOpensDeliverConfirmation).toBe(true);
+      expect(choice.markAsDeliveredOpensDeliverConfirmation).toBe(false);
       expect(choice.continueAction).toBe(SCANNED_ORDER_CONTINUE_ACTION.DELIVERED_HANDOVER);
+      expect(choice.deliverConfirmation).toBeNull();
+      expect(choice.markAsPaidConfirmation).toBeNull();
     }
 
-    expect(notReady.deliverConfirmation.title).toMatch(/delivered and ready for pickup/i);
-    expect(alreadyReady.deliverConfirmation.title).toBe("Mark this order as delivered?");
+    expect(notReady).toEqual(alreadyReady);
+    expect(SCANNED_ORDER_AUTO_DELIVER_TOAST).toBe("Order marked as delivered");
   });
 
   it("offers Mark as paid and Close when the Order is Delivered and still has a balance", () => {
@@ -92,6 +93,7 @@ describe("getScannedOrderDialogChoice", () => {
       SCANNED_ORDER_DIALOG_BUTTON.MARK_AS_PAID,
     ]);
     expect(choice.showMarkReadyForPickup).toBe(false);
+    expect(choice.autoMarkDelivered).toBe(false);
     expect(choice.buttons).not.toContain(SCANNED_ORDER_DIALOG_BUTTON.MARK_AS_DELIVERED);
     expect(choice.markAsPaidOpensDeliverConfirmation).toBe(true);
     expect(choice.markAsDeliveredOpensDeliverConfirmation).toBe(false);
@@ -116,6 +118,7 @@ describe("getScannedOrderDialogChoice", () => {
     expect(choice.description).toMatch(/already delivered and settled/i);
     expect(choice.buttons).toEqual([SCANNED_ORDER_DIALOG_BUTTON.CLOSE]);
     expect(choice.showMarkReadyForPickup).toBe(false);
+    expect(choice.autoMarkDelivered).toBe(false);
     expect(choice.markAsPaidOpensDeliverConfirmation).toBe(false);
     expect(choice.markAsDeliveredOpensDeliverConfirmation).toBe(false);
     expect(choice.continueAction).toBe(SCANNED_ORDER_CONTINUE_ACTION.NONE);

@@ -1,5 +1,4 @@
 import {
-  getMarkDeliveredConfirmation,
   MARK_AS_PAID_CONFIRMATION,
   MARK_AS_PAID_PAYMENT_ONLY_CONFIRMATION,
 } from "./orderPickupConfirmations";
@@ -16,8 +15,7 @@ export const SCANNED_ORDER_CONTINUE_ACTION = {
   NONE: "none",
 };
 
-const PAID_NOT_DELIVERED_DESCRIPTION =
-  "this order is already paid. You can mark it as delivered from here.";
+export const SCANNED_ORDER_AUTO_DELIVER_TOAST = "Order marked as delivered";
 
 const DELIVERED_PAID_DESCRIPTION =
   "This order is already delivered and settled. You can close this dialog and continue scanning.";
@@ -35,10 +33,7 @@ const BALANCE_NOT_DELIVERED_DESCRIPTION =
 export function getScannedOrderDialogChoice({
   isPaid,
   isDelivered,
-  readyForPickupAt = null,
 } = {}) {
-  const deliverConfirmation = getMarkDeliveredConfirmation({ readyForPickupAt });
-
   if (isDelivered) {
     if (isPaid) {
       return {
@@ -46,6 +41,7 @@ export function getScannedOrderDialogChoice({
         description: DELIVERED_PAID_DESCRIPTION,
         buttons: [SCANNED_ORDER_DIALOG_BUTTON.CLOSE],
         showMarkReadyForPickup: false,
+        autoMarkDelivered: false,
         markAsPaidOpensDeliverConfirmation: false,
         markAsDeliveredOpensDeliverConfirmation: false,
         continueAction: SCANNED_ORDER_CONTINUE_ACTION.NONE,
@@ -62,6 +58,7 @@ export function getScannedOrderDialogChoice({
         SCANNED_ORDER_DIALOG_BUTTON.MARK_AS_PAID,
       ],
       showMarkReadyForPickup: false,
+      autoMarkDelivered: false,
       markAsPaidOpensDeliverConfirmation: true,
       markAsDeliveredOpensDeliverConfirmation: false,
       continueAction: SCANNED_ORDER_CONTINUE_ACTION.PAYMENT_ONLY,
@@ -73,16 +70,14 @@ export function getScannedOrderDialogChoice({
   if (isPaid) {
     return {
       title: "Order paid, waiting for delivery",
-      description: PAID_NOT_DELIVERED_DESCRIPTION,
-      buttons: [
-        SCANNED_ORDER_DIALOG_BUTTON.CLOSE,
-        SCANNED_ORDER_DIALOG_BUTTON.MARK_AS_DELIVERED,
-      ],
+      description: SCANNED_ORDER_AUTO_DELIVER_TOAST,
+      buttons: [],
       showMarkReadyForPickup: false,
+      autoMarkDelivered: true,
       markAsPaidOpensDeliverConfirmation: false,
-      markAsDeliveredOpensDeliverConfirmation: true,
+      markAsDeliveredOpensDeliverConfirmation: false,
       continueAction: SCANNED_ORDER_CONTINUE_ACTION.DELIVERED_HANDOVER,
-      deliverConfirmation,
+      deliverConfirmation: null,
       markAsPaidConfirmation: null,
     };
   }
@@ -95,6 +90,7 @@ export function getScannedOrderDialogChoice({
       SCANNED_ORDER_DIALOG_BUTTON.MARK_AS_PAID,
     ],
     showMarkReadyForPickup: false,
+    autoMarkDelivered: false,
     markAsPaidOpensDeliverConfirmation: true,
     markAsDeliveredOpensDeliverConfirmation: false,
     continueAction: SCANNED_ORDER_CONTINUE_ACTION.DELIVERED_HANDOVER,

@@ -10,6 +10,7 @@ import FormatePrice from "@/helper/FormatPrice";
 import { cn } from "@/lib/utils";
 import {
     getScannedOrderDialogChoice,
+    SCANNED_ORDER_AUTO_DELIVER_TOAST,
     SCANNED_ORDER_CONTINUE_ACTION,
     SCANNED_ORDER_DIALOG_BUTTON,
 } from "@/lib/scannedOrderDialogChoice";
@@ -19,6 +20,12 @@ import { BILL_NUMBER_LABEL } from "@jakkash/bill-pdf";
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const RESET_GAP_MS = 120;
+
+const orderDialogChoice = (order) => getScannedOrderDialogChoice({
+    isPaid: Number(order?.total_due || 0) <= 0,
+    isDelivered: Boolean(order?.delivered_at),
+    readyForPickupAt: order?.ready_for_pickup_at,
+});
 
 const isEditableElement = (target) => {
     if (!(target instanceof HTMLElement)) {
@@ -64,6 +71,8 @@ const BillScanner = () => {
     const [deliverConfirmOpen, setDeliverConfirmOpen] = useState(false);
     const [deliverConfirmFor, setDeliverConfirmFor] = useState(null);
     const scanBufferRef = useRef({ value: "", startedAt: 0, lastKeyAt: 0, target: null });
+    const deliverAttemptKindRef = useRef(null);
+    const markDeliveredMutateRef = useRef(null);
 
     const resetScanBuffer = () => {
         scanBufferRef.current = { value: "", startedAt: 0, lastKeyAt: 0, target: null };
@@ -74,10 +83,33 @@ const BillScanner = () => {
         onMutate: () => {
             setScannerState("loading");
         },
-        onSuccess: (response) => {
-            setModalData({ open: true, bill: response.data?.order || null });
+        onSuccess: (response, variables) => {
+            const order = response.data?.order || null;
+            const choice = orderDialogChoice(order);
             setManualValue("");
             setScannerState("ready");
+
+            if (choice.autoMarkDelivered && order?.order_id) {
+                setModalData({ open: false, bill: null });
+                setDeliverConfirmOpen(false);
+                setDeliverConfirmFor(null);
+
+                if (isBillLockedForEditing(order)) {
+                    deliverAttemptKindRef.current = null;
+                    toast.error(EDIT_LOCK_REASON);
+                    return;
+                }
+
+                deliverAttemptKindRef.current = "auto";
+                markDeliveredMutateRef.current?.({
+                    collection_id: variables.collection_id,
+                    order_id: order.order_id,
+                });
+                return;
+            }
+
+            deliverAttemptKindRef.current = null;
+            setModalData({ open: true, bill: order });
         },
         onError: (error) => {
             const message = error?.response?.data?.message || "Order not found for scanned code";
@@ -93,6 +125,16 @@ const BillScanner = () => {
             data: { is_delivered: true },
         }),
         onSuccess: (response) => {
+            const kind = deliverAttemptKindRef.current;
+            deliverAttemptKindRef.current = null;
+
+            if (kind === "auto") {
+                toast.success(SCANNED_ORDER_AUTO_DELIVER_TOAST);
+                queryClient.invalidateQueries({ queryKey: ["orders", activeCollection] });
+                setScannerState("ready");
+                return;
+            }
+
             const updatedOrder = response.data?.order || null;
 
             setModalData((current) => ({
@@ -108,12 +150,22 @@ const BillScanner = () => {
         },
         onError: (error) => {
             const message = error?.response?.data?.message || "Unable to mark order as delivered";
+            const kind = deliverAttemptKindRef.current;
+            deliverAttemptKindRef.current = null;
+
+            if (kind === "auto") {
+                toast.error(message);
+                setScannerState("ready");
+                return;
+            }
+
             toast.error(message);
             setDeliverConfirmOpen(false);
             setDeliverConfirmFor(null);
             setScannerState("error");
         },
     });
+    markDeliveredMutateRef.current = markBillAsDeliveredMutation.mutate;
 
     const markBillAsPaidMutation = useMutation({
         mutationFn: ({ collection_id, order_id }) => updateOrderPaymentStatus({
@@ -263,7 +315,7 @@ const BillScanner = () => {
     ]);
 
     const scannedBill = modalData.bill;
-    const isBillPaid = Number(scannedBill?.total_due || 0) <= 0;
+    const isBillPaid = scannedBill != null && Number(scannedBill.total_due || 0) <= 0;
     const isBillDelivered = Boolean(scannedBill?.delivered_at);
     const scannedOrderDialogChoice = getScannedOrderDialogChoice({
         isPaid: isBillPaid,
@@ -318,6 +370,7 @@ const BillScanner = () => {
                                     markBillAsPaidMutation.mutate(orderParams);
                                     return;
                                 }
+                                deliverAttemptKindRef.current = "confirmed";
                                 markBillAsDeliveredMutation.mutate(orderParams);
                             }}
                             disabled={isUpdatingStatus}
